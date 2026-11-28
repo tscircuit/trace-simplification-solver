@@ -75,9 +75,12 @@ export const doesSegmentCrossPolygonBoundary = ({
     return true
   }
 
+  const boundaryIntersections: PolygonPoint[] = []
+
   for (let i = 0; i < polygon.length; i++) {
     const edgeStart = polygon[i]
     const edgeEnd = polygon[(i + 1) % polygon.length]
+    if (!edgeStart || !edgeEnd) continue
 
     const startOnEdge = isPointOnSegment(start, edgeStart, edgeEnd)
     const endOnEdge = isPointOnSegment(end, edgeStart, edgeEnd)
@@ -108,21 +111,49 @@ export const doesSegmentCrossPolygonBoundary = ({
 
     if (
       intersection &&
-      ((startOnEdge && arePointsClose(intersection, start)) ||
-        (endOnEdge && arePointsClose(intersection, end)))
-    ) {
-      // The path only touches the boundary at its start or end point
-      continue
-    }
-
-    if (
-      intersection &&
       (arePointsClose(intersection, start) || arePointsClose(intersection, end))
     ) {
+      boundaryIntersections.push(intersection)
       continue
     }
 
     return true
+  }
+
+  const dx = end.x - start.x
+  const dy = end.y - start.y
+  const lengthSquared = dx * dx + dy * dy
+  if (lengthSquared > EPSILON * EPSILON) {
+    const splitParameters = [0, 1]
+    for (const vertex of polygon) {
+      if (isPointOnSegment(vertex, start, end)) {
+        const t =
+          ((vertex.x - start.x) * dx + (vertex.y - start.y) * dy) /
+          lengthSquared
+        if (t > EPSILON && t < 1 - EPSILON) splitParameters.push(t)
+      }
+    }
+    for (const intersection of boundaryIntersections) {
+      const t =
+        ((intersection.x - start.x) * dx + (intersection.y - start.y) * dy) /
+        lengthSquared
+      if (t > EPSILON && t < 1 - EPSILON) splitParameters.push(t)
+    }
+    splitParameters.sort((a, b) => a - b)
+    for (let index = 1; index < splitParameters.length; index++) {
+      const prevT = splitParameters[index - 1] ?? 0
+      const nextT = splitParameters[index] ?? 1
+      if (nextT - prevT <= EPSILON) continue
+      const midT = (prevT + nextT) / 2
+      if (
+        !isPointInOrOnPolygon(
+          { x: start.x + dx * midT, y: start.y + dy * midT },
+          polygon,
+        )
+      ) {
+        return true
+      }
+    }
   }
 
   return false
