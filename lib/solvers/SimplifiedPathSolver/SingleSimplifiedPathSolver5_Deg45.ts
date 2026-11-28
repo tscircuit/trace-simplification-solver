@@ -3,24 +3,24 @@ import {
   pointToSegmentDistance,
 } from "@tscircuit/math-utils"
 import {
+  computeGapBetweenBoxes,
+  segmentToBoundsMinDistance,
+  segmentToBoxMinDistance,
+} from "@tscircuit/math-utils"
+import type { GraphicsObject } from "graphics-debug"
+import type { PathSimplificationGeometryIndex } from "../../data-structures/PathSimplificationGeometryIndex"
+import { SegmentTree } from "../../data-structures/SegmentTree"
+import type { Obstacle } from "../../types"
+import type {
   HighDensityIntraNodeRoute,
   Jumper,
 } from "../../types/high-density-types"
-import { BaseSolver } from "../BaseSolver"
-import { Obstacle } from "../../types"
-import { GraphicsObject } from "graphics-debug"
-import { SingleSimplifiedPathSolver } from "./SingleSimplifiedPathSolver"
 import { calculate45DegreePaths } from "../../utils/calculate45DegreePaths"
-import { minimumDistanceBetweenSegments } from "../../utils/minimumDistanceBetweenSegments"
-import { SegmentTree } from "../../data-structures/SegmentTree"
-import {
-  segmentToBoxMinDistance,
-  computeGapBetweenBoxes,
-  segmentToBoundsMinDistance,
-} from "@tscircuit/math-utils"
-import { doesSegmentCrossPolygonBoundary } from "../../utils/polygonContainment"
 import { JUMPER_DIMENSIONS } from "../../utils/jumperSizes"
-import type { PathSimplificationGeometryIndex } from "../../data-structures/PathSimplificationGeometryIndex"
+import { minimumDistanceBetweenSegments } from "../../utils/minimumDistanceBetweenSegments"
+import { doesSegmentCrossPolygonBoundary } from "../../utils/polygonContainment"
+import { BaseSolver } from "../BaseSolver"
+import { SingleSimplifiedPathSolver } from "./SingleSimplifiedPathSolver"
 
 interface Point {
   x: number
@@ -38,12 +38,12 @@ interface PathSegment {
 
 export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   private pathSegments: PathSegment[] = []
-  private totalPathLength: number = 0
-  private headDistanceAlongPath: number = 0
-  private tailDistanceAlongPath: number = 0
-  private minStepSize: number = 0.25 // Default step size, can be adjusted
+  private totalPathLength = 0
+  private headDistanceAlongPath = 0
+  private tailDistanceAlongPath = 0
+  private minStepSize = 0.25 // Default step size, can be adjusted
   private lastValidPath: Point[] | null = null // Store the current valid path
-  private lastValidPathHeadDistance: number = 0
+  private lastValidPathHeadDistance = 0
 
   /** Amount the step size is reduced when the step isn't possible */
   STEP_SIZE_REDUCTION_FACTOR = 0.25
@@ -74,7 +74,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   private useTraceWidthAwareClearance = false
   private clearanceTraceThickness = this.TRACE_THICKNESS
 
-  TAIL_JUMP_RATIO: number = 0.8
+  TAIL_JUMP_RATIO = 0.8
 
   private isSameNetRoute(otherRoute: HighDensityIntraNodeRoute): boolean {
     const inputRouteIds = [
@@ -128,7 +128,12 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
         acc.maxY = Math.max(acc.maxY, point.y)
         return acc
       },
-      { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
+      {
+        minX: Number.POSITIVE_INFINITY,
+        maxX: Number.NEGATIVE_INFINITY,
+        minY: Number.POSITIVE_INFINITY,
+        maxY: Number.NEGATIVE_INFINITY,
+      },
     )
     const maximumOtherTraceThickness = this.useTraceWidthAwareClearance
       ? Math.max(
@@ -176,33 +181,22 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
         )
       : this.otherHdRoutes
 
-    this.filteredObstacles = candidateObstacles
-      .filter(
-        (obstacle) =>
-          !obstacle.connectedTo.some((id) =>
-            this.connMap.areIdsConnected(this.inputRoute.connectionName, id),
+    const routeConnectionIds = [
+      this.inputRoute.connectionName,
+      this.inputRoute.rootConnectionName,
+    ].filter((id): id is string => Boolean(id))
+
+    this.filteredObstacles = candidateObstacles.filter(
+      (obstacle) =>
+        !obstacle.connectedTo.some((obsId) =>
+          routeConnectionIds.some(
+            (routeId) =>
+              routeId === obsId || this.connMap.areIdsConnected(routeId, obsId),
           ),
-      )
-      .filter((obstacle) => {
-        if (
-          obstacle.connectedTo.some((obsId) =>
-            this.connMap.areIdsConnected(this.inputRoute.connectionName, obsId),
-          )
-        ) {
-          return false
-        }
-
-        const distance = computeGapBetweenBoxes(boundsBox, obstacle)
-
-        if (
-          distance <
-          this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2
-        ) {
-          return true
-        }
-
-        return false
-      })
+        ) &&
+        computeGapBetweenBoxes(boundsBox, obstacle) <
+          this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2,
+    )
 
     this.filteredObstaclePathSegments = candidateRoutes.flatMap((hdRoute) => {
       if (this.isSameNetRoute(hdRoute)) {
