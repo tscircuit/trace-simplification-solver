@@ -36,8 +36,9 @@ export const canEndpointConnectOnLayer = ({
   const routeIds = [route.connectionName, route.rootConnectionName].filter(
     (id): id is string => id !== undefined,
   )
-  const nearbyObstacles = obstacleSHI.searchArea(endpointX, endpointY, 2, 2)
+  const nearbyObstacles = obstacleSHI.searchArea(endpointX, endpointY, 4, 4)
   const connectedObstacles = nearbyObstacles.filter((obstacle) => {
+    if (obstacle.isCopperPour || obstacle.isFanoutSourceKeepout) return false
     const obstacleIsConnectedToRoute = routeIds.some((routeId) =>
       obstacle.connectedTo.some(
         (connectedId) =>
@@ -48,11 +49,20 @@ export const canEndpointConnectOnLayer = ({
     if (!obstacleIsConnectedToRoute) {
       return false
     }
-    const halfWidth = obstacle.width / 2 + 0.05
-    const halfHeight = obstacle.height / 2 + 0.05
-    const withinX = Math.abs(endpointX - obstacle.center.x) <= halfWidth
-    const withinY = Math.abs(endpointY - obstacle.center.y) <= halfHeight
-    return withinX && withinY
+    const dx = endpointX - obstacle.center.x
+    const dy = endpointY - obstacle.center.y
+    if (obstacle.shape === "circle") {
+      return Math.hypot(dx, dy) <= obstacle.width / 2 + 0.05
+    }
+    const radians = ((obstacle.ccwRotationDegrees ?? 0) * Math.PI) / 180
+    const cos = Math.cos(radians)
+    const sin = Math.sin(radians)
+    const localX = dx * cos + dy * sin
+    const localY = -dx * sin + dy * cos
+    return (
+      Math.abs(localX) <= obstacle.width / 2 + 0.05 &&
+      Math.abs(localY) <= obstacle.height / 2 + 0.05
+    )
   })
 
   if (connectedObstacles.length > 0) {
