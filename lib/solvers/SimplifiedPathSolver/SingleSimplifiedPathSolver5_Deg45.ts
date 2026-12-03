@@ -530,6 +530,24 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       }
     }
 
+    for (const via of this.inputRoute.vias) {
+      if (
+        (via.x === this.inputRoute.route[0]!.x &&
+          via.y === this.inputRoute.route[0]!.y) ||
+        (via.x === this.inputRoute.route.at(-1)!.x &&
+          via.y === this.inputRoute.route.at(-1)!.y) ||
+        Math.hypot(via.x - start.x, via.y - start.y) < 1e-6 ||
+        Math.hypot(via.x - end.x, via.y - end.y) < 1e-6
+      )
+        continue
+      if (
+        pointToSegmentDistance(via, start, end) <
+        this.inputRoute.viaDiameter / 2 +
+          this.clearanceTraceThickness / 2 +
+          this.OBSTACLE_MARGIN
+      )
+        return false
+    }
     // Check if the segment intersects with any jumper pads
     for (const jumperPad of this.filteredJumperPads) {
       const distToJumperPad = segmentToBoxMinDistance(start, end, jumperPad)
