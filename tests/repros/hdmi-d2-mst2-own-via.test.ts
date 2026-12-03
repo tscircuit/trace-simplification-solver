@@ -68,7 +68,7 @@ const getMinimumOwnViaGap = (route: HighDensityRoute): number => {
   return minimumGap
 }
 
-test("reproduces the TMDS_D2P mst2 own-via overlap", () => {
+test("keeps the TMDS_D2P mst2 route clear of its own vias", () => {
   const fixture = JSON.parse(
     gunzipSync(
       readFileSync(
@@ -111,6 +111,6 @@ test("reproduces the TMDS_D2P mst2 own-via overlap", () => {
   )
   expect(d2Route).toBeDefined()
   expect(d2Route!.vias).toHaveLength(2)
-  expect(getMinimumOwnViaGap(d2Route!)).toBeLessThan(0)
+  expect(getMinimumOwnViaGap(d2Route!)).toBeGreaterThanOrEqual(0)
   expect(solver.visualize()).toMatchGraphicsSvg(import.meta.path)
 })
