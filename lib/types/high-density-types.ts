@@ -29,6 +29,7 @@ export type HighDensityIntraNodeRoute = {
     traceThickness?: number
     /** Keeps routed terminals fixed during post-route DRC optimization. */
     pcb_port_id?: string
+    terminalApproach?: "start" | "end"
     insideJumperPad?: boolean
     toNextSegmentType?: "through_obstacle"
     toNextSegmentCircuitJsonMetadata?: CircuitJsonMetadata
