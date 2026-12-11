@@ -1,5 +1,6 @@
 export { TraceSimplificationSolver } from "./lib/solvers/TraceSimplificationSolver/TraceSimplificationSolver"
 export { MultiSimplifiedPathSolver } from "./lib/solvers/SimplifiedPathSolver/MultiSimplifiedPathSolver"
+export { PlanarViaPairRemovalSolver } from "./lib/solvers/UselessViaRemovalSolver/PlanarViaPairRemovalSolver"
 export { UselessViaRemovalSolver } from "./lib/solvers/UselessViaRemovalSolver/UselessViaRemovalSolver"
 export { SameNetViaMergerSolver } from "./lib/solvers/SameNetViaMergerSolver/SameNetViaMergerSolver"
 export { CrossingViaReductionSolver } from "./lib/solvers/CrossingViaReductionSolver/crossing-via-reduction-solver"
