@@ -34,7 +34,7 @@ test("a same-layer detour cannot loop across its own retained approach", () => {
       step() {},
       getOutput: () =>
         start.x === 3 && end.x === 4
-          ? [start, { x: 2, y: 3, z: 0 }, { x: 2, y: 1, z: 0 }, end]
+          ? [start, { x: 2.5, y: 2.5, z: 0 }, { x: 2.5, y: 1.5, z: 0 }, end]
           : null,
     }),
   })
