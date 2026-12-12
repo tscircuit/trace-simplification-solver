@@ -1,4 +1,8 @@
 import {
+  DEFAULT_MAX_SHORTCUT_ADDED_LENGTH,
+  getPathLength,
+} from "./shortcut-length"
+import {
   doSegmentsIntersect,
   segmentToSegmentMinDistance,
 } from "@tscircuit/math-utils"
@@ -50,7 +54,7 @@ type ViaPair = {
 }
 
 // Keep each replacement local and share a fixed pathfinding budget.
-const SEARCH_PADDING = 2
+const SEARCH_PADDING = DEFAULT_MAX_SHORTCUT_ADDED_LENGTH / 2
 const MAX_SEARCH_CALLS = 700
 const MAX_SEARCH_NODES = 350_000
 const MAX_NODES_PER_SEARCH = 15_000
@@ -259,7 +263,13 @@ function* removePlanarViaPairs({
           throw new Error(search.error ?? "Planar path search failed")
         nodesLeft -= search.stats.nodesPopped
         const path = search.getOutput()
-        if (!path) continue
+        if (!path || path.length < 2) continue
+        const replaced = existingPoints.slice(startIndex, endIndex + 1)
+        if (
+          getPathLength(path) >
+          getPathLength(replaced) + DEFAULT_MAX_SHORTCUT_ADDED_LENGTH
+        )
+          continue
         const points = [
           ...existingPoints.slice(0, startIndex),
           start,
