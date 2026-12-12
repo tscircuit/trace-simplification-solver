@@ -1,4 +1,7 @@
-import { segmentToSegmentMinDistance } from "@tscircuit/math-utils"
+import {
+  doSegmentsIntersect,
+  segmentToSegmentMinDistance,
+} from "@tscircuit/math-utils"
 import type { HighDensityRoute } from "../../types/high-density-types"
 import { isPointInOrOnPolygon } from "../../utils/polygonContainment"
 import { BaseSolver } from "../BaseSolver"
@@ -123,6 +126,27 @@ function getPlanarAnchors(
   return anchors
 }
 
+// Clearance checks exempt same-net copper. Check the new segments against
+// one another and the retained approach on their layer before accepting a splice.
+function createsSelfIntersection(
+  points: RoutePoint[],
+  start: number,
+  end: number,
+): boolean {
+  for (let i = start; i < end; i++) {
+    const a = points[i]!
+    const b = points[i + 1]!
+    for (let j = 0; j < points.length - 1; j++) {
+      if (Math.abs(i - j) <= 1) continue
+      const c = points[j]!
+      const d = points[j + 1]!
+      if (c.z !== a.z || d.z !== a.z) continue
+      if (doSegmentsIntersect(a, b, c, d)) return true
+    }
+  }
+  return false
+}
+
 /** Keep the current anchor pair and pathfinder alive across solver steps. */
 function* removePlanarViaPairs({
   bounds: board,
@@ -244,6 +268,11 @@ function* removePlanarViaPairs({
           ...existingPoints.slice(endIndex + 1),
         ]
         if (
+          createsSelfIntersection(
+            points,
+            startIndex,
+            startIndex + path.length - 1,
+          ) ||
           points.some(
             (point, index) =>
               index > 0 &&
