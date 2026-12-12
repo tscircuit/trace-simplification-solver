@@ -10,7 +10,10 @@ import { HighDensityRouteSpatialIndex } from "../../data-structures/HighDensityR
 import { ConnectivityMap } from "circuit-json-to-connectivity-map"
 import { getJumpersGraphics } from "../../utils/getJumperGraphics"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
-import { segmentToBoxMinDistance } from "@tscircuit/math-utils"
+import {
+  pointToSegmentDistance,
+  segmentToBoxMinDistance,
+} from "@tscircuit/math-utils"
 
 export interface SameNetViaMergerSolverInput {
   inputHdRoutes: HighDensityRoute[]
@@ -349,10 +352,61 @@ export class SameNetViaMergerSolver extends BaseSolver {
     })
   }
 
+  private viasAlreadyShareCopper({
+    keep,
+    remove,
+  }: {
+    keep: Via
+    remove: Via
+  }): boolean {
+    // Reusing an existing contact cannot add a shortcut around fixed copper.
+    const removeRoute = this.mergedViaHdRoutes[remove.routeIndex]
+    if (
+      removeRoute.vias.some(
+        (via) => Math.hypot(via.x - keep.x, via.y - keep.y) < 1e-8,
+      )
+    )
+      return true
+
+    for (const route of this.input.otherHdRoutes ?? []) {
+      if (
+        tryGetNetForRoute(this.connMap, route, this.netByConnectionName) !==
+        keep.net
+      )
+        continue
+      for (let index = 1; index < route.route.length; index++) {
+        const start = route.route[index - 1]!
+        const end = route.route[index]!
+        if (
+          start.z !== end.z ||
+          !keep.layers.includes(start.z) ||
+          !remove.layers.includes(start.z)
+        )
+          continue
+        if (
+          pointToSegmentDistance(keep, start, end) < 1e-8 &&
+          pointToSegmentDistance(remove, start, end) < 1e-8
+        )
+          return true
+      }
+    }
+    return false
+  }
+
   private getOffendingViaGroupsBatch(): Array<{ keep: Via; remove: Via[] }> {
     const groups: Array<{ keep: Via; remove: Via[] }> = []
     const touchedViaKeys = new Set<string>()
     const candidateGroups: Array<{ keep: Via; remove: Via[] }> = []
+
+    const immutableNets = new Set<Via["net"]>()
+    for (const route of this.input.otherHdRoutes ?? []) {
+      const net = tryGetNetForRoute(
+        this.connMap,
+        route,
+        this.netByConnectionName,
+      )
+      if (net !== undefined) immutableNets.add(net)
+    }
 
     for (const viasInNet of this.viasByNet.values()) {
       if (viasInNet.length < 2) continue
@@ -398,6 +452,14 @@ export class SameNetViaMergerSolver extends BaseSolver {
 
               const candidate = viasInNet[candidateIndex]
               if (!candidate.mutable) continue
+              // Do not create a new junction around immutable copper.
+              if (
+                keep.routeIndex !== candidate.routeIndex &&
+                immutableNets.has(keep.net) &&
+                !this.viasAlreadyShareCopper({ keep, remove: candidate })
+              ) {
+                continue
+              }
 
               const pairDx = keep.x - candidate.x
               const pairDy = keep.y - candidate.y
