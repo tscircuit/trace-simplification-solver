@@ -1,3 +1,7 @@
+import {
+  DEFAULT_MAX_SHORTCUT_ADDED_LENGTH,
+  getPathLength,
+} from "./shortcut-length"
 import type { ConnectivityMap } from "circuit-json-to-connectivity-map"
 import { GraphicsObject } from "graphics-debug"
 import { HighDensityRouteSpatialIndex } from "../../data-structures/HighDensityRouteSpatialIndex"
@@ -66,7 +70,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
   OBSTACLE_MARGIN = 0.1
   GEOMETRY_SHORTCUT_TRACE_MARGIN = 0.1
   GEOMETRY_SHORTCUT_OBSTACLE_MARGIN = 0.15
-  MAX_GEOMETRY_SHORTCUT_ADDED_LENGTH = 4
+  MAX_GEOMETRY_SHORTCUT_ADDED_LENGTH = DEFAULT_MAX_SHORTCUT_ADDED_LENGTH
   ENABLE_GEOMETRY_SHORTCUTS = true
   ENABLE_OBSTACLE_DETOUR_SHORTCUTS = false
   ENABLE_ROUTED_TRACE_DETOURS = false
@@ -111,17 +115,6 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
     this.PRESERVE_ROUTE_ENDPOINTS = params.preserveRouteEndpoints ?? false
 
     this.routeSections = breakRouteIntoSections(this.unsimplifiedRoute)
-  }
-
-  private getPathLength(points: RoutePoint[]): number {
-    let length = 0
-    for (let index = 1; index < points.length; index++) {
-      length += getVectorLength(
-        points[index].x - points[index - 1].x,
-        points[index].y - points[index - 1].y,
-      )
-    }
-    return length
   }
 
   private normalizeShortcutPath(
@@ -409,7 +402,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
         for (const possiblePath of calculate45DegreePaths(start, end)) {
           const path = this.normalizeShortcutPath(possiblePath, start, end)
           const savedLength =
-            this.getPathLength(replacedPoints) - this.getPathLength(path)
+            getPathLength(replacedPoints) - getPathLength(path)
           if (savedLength < -1e-6) continue
 
           const pathIsClear = validatePath(path, 0)
@@ -483,7 +476,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
       ) {
         continue
       }
-      const replacedLength = this.getPathLength(replacedPoints)
+      const replacedLength = getPathLength(replacedPoints)
 
       for (const {
         path,
