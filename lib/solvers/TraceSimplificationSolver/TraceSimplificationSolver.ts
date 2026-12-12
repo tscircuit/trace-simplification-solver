@@ -405,6 +405,7 @@ export class TraceSimplificationSolver extends BaseSolver {
 
         case "via_merging":
           this.activeSubSolver = new SameNetViaMergerSolver({
+            preserveOtherRouteTopology: true,
             inputHdRoutes: this.hdRoutes,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             netByConnectionName: this.simplificationConfig.netByConnectionName,

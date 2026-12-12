@@ -17,6 +17,8 @@ import {
 
 export interface SameNetViaMergerSolverInput {
   inputHdRoutes: HighDensityRoute[]
+  /** Keep cleanup from adding connections around unmodified routes. */
+  preserveOtherRouteTopology?: boolean
   /** Routed copper that participates in collision checks but is never changed. */
   otherHdRoutes?: ReadonlyArray<HighDensityRoute>
   /** Explicit connection metadata for routes whose names are not in connMap. */
@@ -454,6 +456,7 @@ export class SameNetViaMergerSolver extends BaseSolver {
               if (!candidate.mutable) continue
               // Do not create a new junction around immutable copper.
               if (
+                this.input.preserveOtherRouteTopology === true &&
                 keep.routeIndex !== candidate.routeIndex &&
                 immutableNets.has(keep.net) &&
                 !this.viasAlreadyShareCopper({ keep, remove: candidate })
