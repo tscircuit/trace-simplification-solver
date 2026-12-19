@@ -12,7 +12,13 @@ export type LayerName =
 
 export const mapZToLayerName = (z: number, layerCount: number): LayerName => {
   if (z === 1 && layerCount === 1) return "inner1"
-  if (z < 0 || z >= layerCount) {
+  if (
+    !Number.isInteger(z) ||
+    !Number.isInteger(layerCount) ||
+    layerCount < 1 ||
+    z < 0 ||
+    z >= layerCount
+  ) {
     throw new Error(`Invalid z "${z}" for layer count: ${layerCount}`)
   }
 

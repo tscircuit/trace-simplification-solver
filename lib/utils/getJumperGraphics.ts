@@ -21,7 +21,9 @@ export function getJumperGraphics(
   const color = options.color ?? "gray"
   const label = options.label
 
-  const dims = JUMPER_DIMENSIONS[jumper.footprint] ?? JUMPER_DIMENSIONS["0603"]
+  const dims = Object.hasOwn(JUMPER_DIMENSIONS, jumper.footprint)
+    ? JUMPER_DIMENSIONS[jumper.footprint]
+    : JUMPER_DIMENSIONS["0603"]
 
   // Determine jumper orientation to rotate pad dimensions
   const dx = jumper.end.x - jumper.start.x

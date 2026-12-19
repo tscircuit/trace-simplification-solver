@@ -15,7 +15,13 @@ export class RbushIndex<T> implements ISpatialIndex<T> {
   }
 
   insert(item: T, minX: number, minY: number, maxX: number, maxY: number) {
-    this.tree.insert({ minX, minY, maxX, maxY, data: item })
+    this.tree.insert({
+      minX: Math.min(minX, maxX),
+      minY: Math.min(minY, maxY),
+      maxX: Math.max(minX, maxX),
+      maxY: Math.max(minY, maxY),
+      data: item,
+    })
   }
 
   bulkLoad(
@@ -28,17 +34,24 @@ export class RbushIndex<T> implements ISpatialIndex<T> {
     }>,
   ) {
     const nodes = items.map(({ item, minX, minY, maxX, maxY }) => ({
-      minX,
-      minY,
-      maxX,
-      maxY,
+      minX: Math.min(minX, maxX),
+      minY: Math.min(minY, maxY),
+      maxX: Math.max(minX, maxX),
+      maxY: Math.max(minY, maxY),
       data: item,
     }))
     this.tree.load(nodes)
   }
 
   search(minX: number, minY: number, maxX: number, maxY: number): T[] {
-    return this.tree.search({ minX, minY, maxX, maxY }).map((n) => n.data)
+    return this.tree
+      .search({
+        minX: Math.min(minX, maxX),
+        minY: Math.min(minY, maxY),
+        maxX: Math.max(minX, maxX),
+        maxY: Math.max(minY, maxY),
+      })
+      .map((n) => n.data)
   }
 
   clear() {

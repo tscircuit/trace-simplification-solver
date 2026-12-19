@@ -28,7 +28,8 @@ export class SegmentTree {
     segmentMargin = 0.4,
   ) {
     this.buckets = new Map()
-    this.SEGMENT_MARGIN = segmentMargin
+    this.SEGMENT_MARGIN =
+      Number.isFinite(segmentMargin) && segmentMargin >= 0 ? segmentMargin : 0
     const segmentsById = new Map<string, Segment>() // Avoid adding duplicates if input has them
 
     for (const segment of segments) {
