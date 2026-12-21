@@ -669,11 +669,9 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
   // Two legal 45° paths can meet at a right angle. Only cut the join
   // when the diagonal passes the same clearance checks as the paths.
-  private chamferPathJoin(index: number): void {
+  private chamferPathJoin(index: number, next: Point): void {
     const previous = this.newRoute[index - 1]
     const corner = this.newRoute[index]
-    const next = this.newRoute[index + 1]
-    if (!next) return
     if (!previous || !corner || previous.z !== corner.z || next.z !== corner.z)
       return
     if (
@@ -724,7 +722,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const joinKeys = new Set(joins.map(key))
     for (let index = this.newRoute.length - 2; index > 0; index--) {
       if (joinKeys.has(key(this.newRoute[index]))) {
-        this.chamferPathJoin(index)
+        this.chamferPathJoin(index, this.newRoute[index + 1])
       }
     }
   }
@@ -737,7 +735,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const joinsPrevious = last && this.arePointsEqual(last, path[0])
     if (joinsPrevious && path.length > 1) {
       this.shortcutJoins.push(last)
-      if (this.isFinalPass) this.chamferPathJoin(this.newRoute.length - 1)
+      if (this.isFinalPass) this.chamferPathJoin(this.newRoute.length - 1, path[1])
     }
 
     for (let i = joinsPrevious ? 1 : 0; i < path.length; i++) {
