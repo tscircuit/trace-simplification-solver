@@ -1,38 +1,72 @@
 import Flatbush from "flatbush"
-import { ISpatialIndex } from "./SpatialIndex"
+import type { ISpatialIndex } from "./SpatialIndex"
 
 export class FlatbushIndex<T> implements ISpatialIndex<T> {
-  private index: Flatbush
+  private index: Flatbush | null = null
   private items: T[] = []
+  private boxes: number[] = []
   private currentIndex = 0
   private capacity: number
+  private isFinished = false
 
   constructor(numItems: number) {
-    this.capacity = Math.max(1, numItems)
-    this.index = new Flatbush(this.capacity)
+    this.capacity = Math.max(0, numItems)
   }
 
   insert(item: T, minX: number, minY: number, maxX: number, maxY: number) {
-    if (this.currentIndex >= this.index.numItems) {
+    if (this.currentIndex >= this.capacity) {
       throw new Error("Exceeded initial capacity")
     }
     this.items[this.currentIndex] = item
-    this.index.add(minX, minY, maxX, maxY)
+    this.boxes.push(minX, minY, maxX, maxY)
     this.currentIndex++
+    this.isFinished = false
+    this.index = null
   }
 
   finish() {
-    this.index.finish()
+    if (this.isFinished) return
+    if (this.currentIndex === 0) {
+      this.index = null
+      this.isFinished = true
+      return
+    }
+    const flatbush = new Flatbush(this.currentIndex)
+    for (let i = 0; i < this.currentIndex; i++) {
+      const offset = i * 4
+      flatbush.add(
+        this.boxes[offset]!,
+        this.boxes[offset + 1]!,
+        this.boxes[offset + 2]!,
+        this.boxes[offset + 3]!,
+      )
+    }
+    flatbush.finish()
+    this.index = flatbush
+    this.isFinished = true
   }
 
   search(minX: number, minY: number, maxX: number, maxY: number): T[] {
+    if (this.currentIndex === 0) return []
+    if (!this.isFinished) {
+      this.finish()
+    }
+    if (!this.index) return []
     const ids = this.index.search(minX, minY, maxX, maxY)
-    return ids.map((id) => this.items[id] || null).filter(Boolean) as T[]
+    const results: T[] = []
+    for (const id of ids) {
+      if (id >= 0 && id < this.items.length) {
+        results.push(this.items[id]!)
+      }
+    }
+    return results
   }
 
   clear() {
     this.items = []
+    this.boxes = []
     this.currentIndex = 0
-    this.index = new Flatbush(this.capacity)
+    this.index = null
+    this.isFinished = false
   }
 }
