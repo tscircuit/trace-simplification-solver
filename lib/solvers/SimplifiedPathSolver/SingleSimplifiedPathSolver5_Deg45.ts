@@ -73,6 +73,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   OBSTACLE_MARGIN = 0.1
   private readonly holeCenterlineClearance: number
   private readonly isFinalPass: boolean
+  private readonly deferChamfers: boolean
   readonly shortcutJoins: Point[] = []
   TRACE_THICKNESS = 0.15
   private useTraceWidthAwareClearance = false
@@ -103,6 +104,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     params: ConstructorParameters<typeof SingleSimplifiedPathSolver>[0] & {
       minTraceToHoleEdgeClearance?: number
       isFinalPass?: boolean
+      deferChamfers?: boolean
       useTraceWidthAwareClearance?: boolean
       geometryQuery?: {
         index: PathSimplificationGeometryIndex
@@ -112,7 +114,8 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   ) {
     super(params)
 
-    this.isFinalPass = params.isFinalPass ?? true
+    this.isFinalPass = params.isFinalPass ?? false
+    this.deferChamfers = params.deferChamfers ?? false
     this.cachedValidPathSegments = new Set()
     this.useTraceWidthAwareClearance =
       params.useTraceWidthAwareClearance ?? false
@@ -225,7 +228,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
     this.filteredObstaclePathSegments = candidateRoutes.flatMap((hdRoute) => {
       if (this.isSameNetRoute(hdRoute)) {
-        this.sameNetRoutes.push(hdRoute)
+        if (this.isFinalPass) this.sameNetRoutes.push(hdRoute)
         return []
       }
 
@@ -734,7 +737,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const last = this.newRoute.at(-1)
     const joinsPrevious = last && this.arePointsEqual(last, path[0])
     if (joinsPrevious && path.length > 1) {
-      this.shortcutJoins.push(last)
+      if (this.deferChamfers) this.shortcutJoins.push(last)
       if (this.isFinalPass) this.chamferPathJoin(this.newRoute.length - 1, path[1])
     }
 

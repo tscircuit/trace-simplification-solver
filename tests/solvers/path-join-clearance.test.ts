@@ -11,6 +11,7 @@ test("adjoining shortcuts turn in 45° steps without cutting through the pad", (
     { x: 4, y: 3, z: 0 },
   ]
   const solver = new SingleSimplifiedPathSolver5({
+    isFinalPass: true,
     inputRoute: {
       connectionName: "signal",
       traceThickness: 0.15,

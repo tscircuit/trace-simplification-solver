@@ -87,6 +87,7 @@ test("does not create a near-zero segment from the exact Trial239 stitched route
 
   const solver = new TraceSimplificationSolver({
     ...config,
+    enablePathJoinChamfering: true,
     connMap: new ConnectivityMap(connMap),
     netByConnectionName: netByConnectionName
       ? new Map(netByConnectionName)

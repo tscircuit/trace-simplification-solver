@@ -99,6 +99,7 @@ export class TraceSimplificationSolver extends BaseSolver {
    *     coordinates or layers when routes represent spliceable local sections
    *   - useTraceWidthAwareClearance: Uses each route segment's actual copper
    *     width when checking path-simplification clearance
+   *   - enablePathJoinChamfering: Chamfers eligible joins on the final pass
    *   - enableVertexShortcuts: Adds a vertex cleanup pass after path sampling
    *   - terminalLayerIndicesByPcbPortId: Physical copper-layer indices on
    *     which each PCB-port terminal can directly accept a route endpoint
@@ -124,6 +125,7 @@ export class TraceSimplificationSolver extends BaseSolver {
       readonly preserveRouteEndpoints?: boolean
       readonly useTraceWidthAwareClearance?: boolean
       readonly enableVertexShortcuts?: boolean
+      readonly enablePathJoinChamfering?: boolean
       readonly terminalLayerIndicesByPcbPortId?: ReadonlyMap<
         string,
         ReadonlySet<number>
@@ -429,8 +431,9 @@ export class TraceSimplificationSolver extends BaseSolver {
             unsimplifiedHdRoutes: this.hdRoutes,
             // Keep finishing cuts out of the next via and path searches.
             isFinalPass:
+              this.simplificationConfig.enablePathJoinChamfering === true &&
               this.simplificationPipelineLoops + 1 ===
-              this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
+                this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             obstacles: [...this.simplificationConfig.obstacles],
             connMap: this.simplificationConfig.connMap,

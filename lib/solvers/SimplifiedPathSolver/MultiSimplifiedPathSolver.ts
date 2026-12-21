@@ -74,7 +74,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.defaultViaDiameter = params.defaultViaDiameter ?? 0.3
     this.useTraceWidthAwareClearance =
       params.useTraceWidthAwareClearance ?? false
-    this.isFinalPass = params.isFinalPass ?? true
+    this.isFinalPass = params.isFinalPass ?? false
     this.enableVertexShortcuts = params.enableVertexShortcuts ?? false
     this.geometryIndex = new PathSimplificationGeometryIndex(
       this.unsimplifiedHdRoutes,
@@ -97,6 +97,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
       this.activeSubSolver = new SingleSimplifiedPathSolver5({
         inputRoute: hdRoute,
         isFinalPass: this.isFinalPass && !this.enableVertexShortcuts,
+        deferChamfers: this.isFinalPass && this.enableVertexShortcuts,
         otherHdRoutes: this.otherHdRoutes.concat(
           this.unsimplifiedHdRoutes
             .slice(this.currentUnsimplifiedHdRouteIndex + 1)
@@ -135,6 +136,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
           : []
         this.activeSubSolver = new VertexShortcutPathSolver({
           inputRoute: this.activeSubSolver.simplifiedRoute,
+          isFinalPass: this.isFinalPass,
           otherHdRoutes: this.activeSubSolver.otherHdRoutes,
           obstacles: this.obstacles,
           connMap: this.connMap,
@@ -150,7 +152,10 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         })
         return
       }
-      if (this.activeSubSolver instanceof VertexShortcutPathSolver) {
+      if (
+        this.isFinalPass &&
+        this.activeSubSolver instanceof VertexShortcutPathSolver
+      ) {
         this.activeSubSolver.chamferSurvivingShortcutJoins(this.shortcutJoins)
       }
       const simplifiedRoute = this.activeSubSolver.simplifiedRoute
