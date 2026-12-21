@@ -5,7 +5,6 @@ import { HighDensityIntraNodeRoute } from "../../types/high-density-types"
 import { combineVisualizations } from "../../utils/combineVisualizations"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
 import { BaseSolver } from "../BaseSolver"
-import { SingleSimplifiedPathSolver } from "./SingleSimplifiedPathSolver"
 import { SingleSimplifiedPathSolver5 } from "./SingleSimplifiedPathSolver5_Deg45"
 import { VertexShortcutPathSolver } from "./VertexShortcutPathSolver"
 import { PathSimplificationGeometryIndex } from "../../data-structures/PathSimplificationGeometryIndex"
@@ -19,7 +18,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
   currentUnsimplifiedHdRouteIndex = 0
 
-  activeSubSolver: SingleSimplifiedPathSolver | null = null
+  activeSubSolver: SingleSimplifiedPathSolver5 | null = null
 
   unsimplifiedHdRoutes: HighDensityIntraNodeRoute[]
   otherHdRoutes: ReadonlyArray<HighDensityIntraNodeRoute>
