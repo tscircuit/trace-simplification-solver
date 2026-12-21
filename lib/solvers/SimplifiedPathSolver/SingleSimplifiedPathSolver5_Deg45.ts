@@ -73,6 +73,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   OBSTACLE_MARGIN = 0.1
   private readonly holeCenterlineClearance: number
   private readonly isFinalPass: boolean
+  readonly shortcutJoins: Point[] = []
   TRACE_THICKNESS = 0.15
   private useTraceWidthAwareClearance = false
   private clearanceTraceThickness = this.TRACE_THICKNESS
@@ -668,9 +669,11 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
   // Two legal 45° paths can meet at a right angle. Only cut the join
   // when the diagonal passes the same clearance checks as the paths.
-  private chamferPathJoin(next: Point): void {
-    const previous = this.newRoute.at(-2)
-    const corner = this.newRoute.at(-1)
+  private chamferPathJoin(index: number): void {
+    const previous = this.newRoute[index - 1]
+    const corner = this.newRoute[index]
+    const next = this.newRoute[index + 1]
+    if (!next) return
     if (!previous || !corner || previous.z !== corner.z || next.z !== corner.z)
       return
     if (
@@ -710,8 +713,18 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       }
       if (this.touchesJunction(corner, cut + width / 2)) continue
       if (this.isValidPathSegment(start, end)) {
-        this.newRoute.splice(-1, 1, start, end)
+        this.newRoute.splice(index, 1, start, end)
         return
+      }
+    }
+  }
+
+  chamferSurvivingShortcutJoins(joins: Point[]): void {
+    const key = ({ x, y, z }: Point): string => `${x},${y},${z}`
+    const joinKeys = new Set(joins.map(key))
+    for (let index = this.newRoute.length - 2; index > 0; index--) {
+      if (joinKeys.has(key(this.newRoute[index]))) {
+        this.chamferPathJoin(index)
       }
     }
   }
@@ -722,8 +735,10 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
     const last = this.newRoute.at(-1)
     const joinsPrevious = last && this.arePointsEqual(last, path[0])
-    if (this.isFinalPass && joinsPrevious && path.length > 1)
-      this.chamferPathJoin(path[1])
+    if (joinsPrevious && path.length > 1) {
+      this.shortcutJoins.push(last)
+      if (this.isFinalPass) this.chamferPathJoin(this.newRoute.length - 1)
+    }
 
     for (let i = joinsPrevious ? 1 : 0; i < path.length; i++) {
       this.newRoute.push(path[i])

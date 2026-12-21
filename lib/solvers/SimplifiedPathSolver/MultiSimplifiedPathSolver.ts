@@ -33,6 +33,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
   useTraceWidthAwareClearance: boolean
   enableVertexShortcuts: boolean
   private readonly isFinalPass: boolean
+  private shortcutJoins: SingleSimplifiedPathSolver5["shortcutJoins"] = []
   private readonly geometryIndex: PathSimplificationGeometryIndex
 
   constructor(params: {
@@ -96,7 +97,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
       this.activeSubSolver = new SingleSimplifiedPathSolver5({
         inputRoute: hdRoute,
-        isFinalPass: this.isFinalPass,
+        isFinalPass: this.isFinalPass && !this.enableVertexShortcuts,
         otherHdRoutes: this.otherHdRoutes.concat(
           this.unsimplifiedHdRoutes
             .slice(this.currentUnsimplifiedHdRouteIndex + 1)
@@ -129,6 +130,10 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         this.enableVertexShortcuts &&
         !(this.activeSubSolver instanceof VertexShortcutPathSolver)
       ) {
+        // Keep the original vertices available to the shortcut search.
+        this.shortcutJoins = this.isFinalPass
+          ? this.activeSubSolver.shortcutJoins
+          : []
         this.activeSubSolver = new VertexShortcutPathSolver({
           inputRoute: this.activeSubSolver.simplifiedRoute,
           otherHdRoutes: this.activeSubSolver.otherHdRoutes,
@@ -145,6 +150,9 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
           },
         })
         return
+      }
+      if (this.activeSubSolver instanceof VertexShortcutPathSolver) {
+        this.activeSubSolver.chamferSurvivingShortcutJoins(this.shortcutJoins)
       }
       const simplifiedRoute = this.activeSubSolver.simplifiedRoute
       this.geometryIndex.replaceRoute(
