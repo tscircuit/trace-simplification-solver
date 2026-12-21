@@ -426,6 +426,10 @@ export class TraceSimplificationSolver extends BaseSolver {
         case "path_simplification":
           this.activeSubSolver = new MultiSimplifiedPathSolver({
             unsimplifiedHdRoutes: this.hdRoutes,
+            // Keep finishing cuts out of the next via and path searches.
+            isFinalPass:
+              this.simplificationPipelineLoops + 1 ===
+              this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             obstacles: [...this.simplificationConfig.obstacles],
             connMap: this.simplificationConfig.connMap,

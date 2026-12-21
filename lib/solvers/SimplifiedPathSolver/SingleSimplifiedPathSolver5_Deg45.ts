@@ -53,6 +53,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
   cachedValidPathSegments: Set<string>
 
+  private readonly sameNetRoutes: HighDensityIntraNodeRoute[] = []
   filteredObstacles: Obstacle[] = []
   filteredObstaclePathSegments: Array<[Point, Point]> = []
   traceThicknessByObstacleSegmentId = new Map<string, number>()
@@ -70,6 +71,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   segmentTree!: SegmentTree
 
   OBSTACLE_MARGIN = 0.1
+  private readonly isFinalPass: boolean
   TRACE_THICKNESS = 0.15
   private useTraceWidthAwareClearance = false
   private clearanceTraceThickness = this.TRACE_THICKNESS
@@ -97,6 +99,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
   constructor(
     params: ConstructorParameters<typeof SingleSimplifiedPathSolver>[0] & {
+      isFinalPass?: boolean
       useTraceWidthAwareClearance?: boolean
       geometryQuery?: {
         index: PathSimplificationGeometryIndex
@@ -106,6 +109,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   ) {
     super(params)
 
+    this.isFinalPass = params.isFinalPass ?? true
     this.cachedValidPathSegments = new Set()
     this.useTraceWidthAwareClearance =
       params.useTraceWidthAwareClearance ?? false
@@ -206,6 +210,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
     this.filteredObstaclePathSegments = candidateRoutes.flatMap((hdRoute) => {
       if (this.isSameNetRoute(hdRoute)) {
+        this.sameNetRoutes.push(hdRoute)
         return []
       }
 
@@ -612,19 +617,93 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     return null
   }
 
+  // Normal clearance checks ignore same-net copper. Retain a corner
+  // when removing it could disconnect a branch or a via.
+  private touchesJunction(corner: Point, radius: number): boolean {
+    for (const peer of this.sameNetRoutes) {
+      if (
+        peer.vias.some(
+          (via) =>
+            Math.hypot(via.x - corner.x, via.y - corner.y) <=
+            radius + peer.viaDiameter / 2,
+        )
+      )
+        return true
+      for (let i = 1; i < peer.route.length; i++) {
+        const start = peer.route[i - 1]
+        const end = peer.route[i]
+        if (start.z !== corner.z || end.z !== corner.z) continue
+        const width = Math.max(
+          start.traceThickness ?? peer.traceThickness,
+          end.traceThickness ?? peer.traceThickness,
+        )
+        if (pointToSegmentDistance(corner, start, end) <= radius + width / 2)
+          return true
+      }
+    }
+    return false
+  }
+
+  // Two legal 45° paths can meet at a right angle. Only cut the join
+  // when the diagonal passes the same clearance checks as the paths.
+  private chamferPathJoin(next: Point): void {
+    const previous = this.newRoute.at(-2)
+    const corner = this.newRoute.at(-1)
+    if (!previous || !corner || previous.z !== corner.z || next.z !== corner.z)
+      return
+    if (
+      corner.pcb_port_id ||
+      corner.traceThickness !== undefined ||
+      previous.traceThickness !== undefined ||
+      previous.toNextSegmentCircuitJsonMetadata ||
+      corner.toNextSegmentCircuitJsonMetadata ||
+      previous.toNextSegmentType ||
+      corner.toNextSegmentType ||
+      corner.insideJumperPad
+    )
+      return
+
+    const dx = previous.x - corner.x
+    const dy = previous.y - corner.y
+    const ex = next.x - corner.x
+    const ey = next.y - corner.y
+    const incoming = Math.hypot(dx, dy)
+    const outgoing = Math.hypot(ex, ey)
+    if (!incoming || !outgoing) return
+    if (Math.abs(dx * ex + dy * ey) > 1e-6 * incoming * outgoing) return
+
+    const width = this.inputRoute.traceThickness
+    if (!(width > 0) || width > this.clearanceTraceThickness) return
+    const { x, y, z } = corner
+    for (let cut = Math.min(incoming, outgoing) / 2; cut >= width; cut /= 2) {
+      const start = {
+        x: x + (dx * cut) / incoming,
+        y: y + (dy * cut) / incoming,
+        z,
+      }
+      const end = {
+        x: x + (ex * cut) / outgoing,
+        y: y + (ey * cut) / outgoing,
+        z,
+      }
+      if (this.touchesJunction(corner, cut + width / 2)) continue
+      if (this.isValidPathSegment(start, end)) {
+        this.newRoute.splice(-1, 1, start, end)
+        return
+      }
+    }
+  }
+
   // Add a path to the result, skipping the first point if it's already added
   private addPathToResult(path: Point[]) {
     if (path.length === 0) return
 
-    for (let i = 0; i < path.length; i++) {
-      // Skip the first point if it's already added
-      if (
-        i === 0 &&
-        this.newRoute.length > 0 &&
-        this.arePointsEqual(this.newRoute[this.newRoute.length - 1], path[i])
-      ) {
-        continue
-      }
+    const last = this.newRoute.at(-1)
+    const joinsPrevious = last && this.arePointsEqual(last, path[0])
+    if (this.isFinalPass && joinsPrevious && path.length > 1)
+      this.chamferPathJoin(path[1])
+
+    for (let i = joinsPrevious ? 1 : 0; i < path.length; i++) {
       this.newRoute.push(path[i])
     }
     this.currentStepSize = this.maxStepSize
