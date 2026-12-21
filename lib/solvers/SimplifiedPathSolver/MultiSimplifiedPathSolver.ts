@@ -32,6 +32,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
   defaultViaDiameter: number
   useTraceWidthAwareClearance: boolean
   enableVertexShortcuts: boolean
+  private readonly isFinalPass: boolean
   private readonly geometryIndex: PathSimplificationGeometryIndex
 
   constructor(params: {
@@ -47,6 +48,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     defaultViaDiameter?: number
     useTraceWidthAwareClearance?: boolean
     enableVertexShortcuts?: boolean
+    isFinalPass?: boolean
   }) {
     super()
     this.MAX_ITERATIONS = 100e6
@@ -72,6 +74,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.defaultViaDiameter = params.defaultViaDiameter ?? 0.3
     this.useTraceWidthAwareClearance =
       params.useTraceWidthAwareClearance ?? false
+    this.isFinalPass = params.isFinalPass ?? true
     this.enableVertexShortcuts = params.enableVertexShortcuts ?? false
     this.geometryIndex = new PathSimplificationGeometryIndex(
       this.unsimplifiedHdRoutes,
@@ -93,6 +96,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
       this.activeSubSolver = new SingleSimplifiedPathSolver5({
         inputRoute: hdRoute,
+        isFinalPass: this.isFinalPass,
         otherHdRoutes: this.otherHdRoutes.concat(
           this.unsimplifiedHdRoutes
             .slice(this.currentUnsimplifiedHdRouteIndex + 1)
