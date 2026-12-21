@@ -5,9 +5,20 @@ import { HighDensityIntraNodeRoute } from "../../types/high-density-types"
 import { combineVisualizations } from "../../utils/combineVisualizations"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
 import { BaseSolver } from "../BaseSolver"
-import { SingleSimplifiedPathSolver5 } from "./SingleSimplifiedPathSolver5_Deg45"
+import {
+  SingleSimplifiedPathSolver5,
+  formsRightAngle,
+  getMaxTraceThickness,
+} from "./SingleSimplifiedPathSolver5_Deg45"
 import { VertexShortcutPathSolver } from "./VertexShortcutPathSolver"
 import { PathSimplificationGeometryIndex } from "../../data-structures/PathSimplificationGeometryIndex"
+
+function hasRightAngle(points: HighDensityIntraNodeRoute["route"]): boolean {
+  for (let i = 1; i + 1 < points.length; i++) {
+    if (formsRightAngle(points[i - 1], points[i], points[i + 1])) return true
+  }
+  return false
+}
 
 export class MultiSimplifiedPathSolver extends BaseSolver {
   override getSolverName(): string {
@@ -85,6 +96,48 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.simplifiedHdRoutes = []
   }
 
+  private getPathConfig(routeIndex: number, maxTraceThickness?: number) {
+    return {
+      obstacles: this.obstacles,
+      connMap: this.connMap,
+      colorMap: this.colorMap,
+      outline: this.outline,
+      minTraceToHoleEdgeClearance: this.minTraceToHoleEdgeClearance,
+      minBoardEdgeClearance: this.minBoardEdgeClearance,
+      useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
+      geometryQuery: {
+        index: this.geometryIndex,
+        routeIndex,
+        maxTraceThickness,
+      },
+    }
+  }
+
+  /** Finish repaired paths without resampling them or moving vias. */
+  chamferCorners(): HighDensityIntraNodeRoute[] {
+    const routes = this.unsimplifiedHdRoutes
+    const copper = routes.concat(this.otherHdRoutes)
+    const maxTraceThickness = getMaxTraceThickness(copper)
+    let result = routes
+    for (const [routeIndex, inputRoute] of routes.entries()) {
+      if (inputRoute.jumpers?.length || !hasRightAngle(inputRoute.route))
+        continue
+
+      const solver = new SingleSimplifiedPathSolver5({
+        ...this.getPathConfig(routeIndex, maxTraceThickness),
+        inputRoute,
+        otherHdRoutes: copper,
+        useTraceWidthAwareClearance: true,
+      })
+      const finished = solver.chamferCorners()
+      if (finished === inputRoute) continue
+      if (result === routes) result = routes.slice()
+      result[routeIndex] = finished
+      this.geometryIndex.replaceRoute(routeIndex, finished)
+    }
+    return result
+  }
+
   _step() {
     const hdRoute =
       this.unsimplifiedHdRoutes[this.currentUnsimplifiedHdRouteIndex]
@@ -102,17 +155,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
             .slice(this.currentUnsimplifiedHdRouteIndex + 1)
             .concat(this.simplifiedHdRoutes),
         ),
-        obstacles: this.obstacles,
-        connMap: this.connMap,
-        colorMap: this.colorMap,
-        outline: this.outline,
-        minTraceToHoleEdgeClearance: this.minTraceToHoleEdgeClearance,
-        minBoardEdgeClearance: this.minBoardEdgeClearance,
-        useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
-        geometryQuery: {
-          index: this.geometryIndex,
-          routeIndex: this.currentUnsimplifiedHdRouteIndex,
-        },
+        ...this.getPathConfig(this.currentUnsimplifiedHdRouteIndex),
       })
       this.currentUnsimplifiedHdRouteIndex++
       return
@@ -136,17 +179,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         this.activeSubSolver = new VertexShortcutPathSolver({
           inputRoute: this.activeSubSolver.simplifiedRoute,
           otherHdRoutes: this.activeSubSolver.otherHdRoutes,
-          obstacles: this.obstacles,
-          connMap: this.connMap,
-          colorMap: this.colorMap,
-          outline: this.outline,
-          minTraceToHoleEdgeClearance: this.minTraceToHoleEdgeClearance,
-          minBoardEdgeClearance: this.minBoardEdgeClearance,
-          useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
-          geometryQuery: {
-            index: this.geometryIndex,
-            routeIndex: this.currentUnsimplifiedHdRouteIndex - 1,
-          },
+          ...this.getPathConfig(this.currentUnsimplifiedHdRouteIndex - 1),
         })
         return
       }

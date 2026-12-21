@@ -28,6 +28,35 @@ interface Point {
   z: number
 }
 
+type RoutePoint = HighDensityIntraNodeRoute["route"][number]
+
+export function getMaxTraceThickness(
+  routes: HighDensityIntraNodeRoute[],
+): number {
+  let max = 0
+  for (const route of routes) {
+    max = Math.max(max, route.traceThickness)
+    for (const point of route.route) {
+      max = Math.max(max, point.traceThickness ?? route.traceThickness)
+    }
+  }
+  return max
+}
+
+export function formsRightAngle(
+  previous: Point,
+  corner: Point,
+  next: Point,
+): boolean {
+  if (previous.z !== corner.z || next.z !== corner.z) return false
+  const dx = previous.x - corner.x
+  const dy = previous.y - corner.y
+  const ex = next.x - corner.x
+  const ey = next.y - corner.y
+  const scale = Math.hypot(dx, dy) * Math.hypot(ex, ey)
+  return scale > 0 && Math.abs(dx * ex + dy * ey) <= 1e-6 * scale
+}
+
 interface PathSegment {
   start: Point
   end: Point
@@ -107,6 +136,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       geometryQuery?: {
         index: PathSimplificationGeometryIndex
         routeIndex: number
+        maxTraceThickness?: number
       }
     },
   ) {
@@ -144,15 +174,8 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
     )
     const maximumOtherTraceThickness = this.useTraceWidthAwareClearance
-      ? Math.max(
-          0,
-          ...this.otherHdRoutes.flatMap((route) => [
-            route.traceThickness,
-            ...route.route.map(
-              (point) => point.traceThickness ?? route.traceThickness,
-            ),
-          ]),
-        )
+      ? (params.geometryQuery?.maxTraceThickness ??
+        getMaxTraceThickness(this.otherHdRoutes))
       : this.TRACE_THICKNESS
     const routeSegmentMargin = this.useTraceWidthAwareClearance
       ? this.OBSTACLE_MARGIN +
@@ -667,17 +690,37 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     return false
   }
 
+  private hasWidthChange(point: RoutePoint): boolean {
+    return (
+      point.traceThickness !== undefined &&
+      point.traceThickness !== this.inputRoute.traceThickness
+    )
+  }
+
   // Two legal 45° paths can meet at a right angle. Only cut the join
   // when the diagonal passes the same clearance checks as the paths.
-  private chamferPathJoin(index: number, next: Point): void {
+  private chamferPathJoin(
+    index: number,
+    next: RoutePoint,
+    widthsAssigned = false,
+  ): void {
     const previous = this.newRoute[index - 1]
     const corner = this.newRoute[index]
-    if (!previous || !corner || previous.z !== corner.z || next.z !== corner.z)
+    if (!previous || !corner || !formsRightAngle(previous, corner, next)) return
+    // During simplification, explicit widths mark anchors. After width selection
+    // every point can have a width, including the interior of a uniform run.
+    if (
+      !widthsAssigned &&
+      (previous.traceThickness !== undefined ||
+        corner.traceThickness !== undefined)
+    )
       return
     if (
       corner.pcb_port_id ||
-      corner.traceThickness !== undefined ||
-      previous.traceThickness !== undefined ||
+      "terminalApproach" in corner ||
+      this.hasWidthChange(previous) ||
+      this.hasWidthChange(corner) ||
+      this.hasWidthChange(next) ||
       previous.toNextSegmentCircuitJsonMetadata ||
       corner.toNextSegmentCircuitJsonMetadata ||
       previous.toNextSegmentType ||
@@ -692,8 +735,6 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const ey = next.y - corner.y
     const incoming = Math.hypot(dx, dy)
     const outgoing = Math.hypot(ex, ey)
-    if (!incoming || !outgoing) return
-    if (Math.abs(dx * ex + dy * ey) > 1e-6 * incoming * outgoing) return
 
     const width = this.inputRoute.traceThickness
     if (!(width > 0) || width > this.clearanceTraceThickness) return
@@ -717,6 +758,17 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     }
   }
 
+  /** Keep the repaired path and all of its via locations. */
+  chamferCorners(): HighDensityIntraNodeRoute {
+    const { route } = this.inputRoute
+    this.newRoute = route.slice()
+    for (let i = route.length - 2; i > 0; i--) {
+      this.chamferPathJoin(i, this.newRoute[i + 1], true)
+    }
+    if (this.newRoute.length === route.length) return this.inputRoute
+    return { ...this.inputRoute, route: this.newRoute }
+  }
+
   chamferSurvivingShortcutJoins(joins: Point[]): void {
     const key = ({ x, y, z }: Point): string => `${x},${y},${z}`
     const joinKeys = new Set(joins.map(key))
@@ -735,7 +787,8 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const joinsPrevious = last && this.arePointsEqual(last, path[0])
     if (joinsPrevious && path.length > 1) {
       this.shortcutJoins.push(last)
-      if (this.isFinalPass) this.chamferPathJoin(this.newRoute.length - 1, path[1])
+      if (this.isFinalPass)
+        this.chamferPathJoin(this.newRoute.length - 1, path[1])
     }
 
     for (let i = joinsPrevious ? 1 : 0; i < path.length; i++) {
