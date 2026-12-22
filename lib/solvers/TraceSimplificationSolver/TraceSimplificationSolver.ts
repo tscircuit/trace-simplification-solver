@@ -124,6 +124,8 @@ export class TraceSimplificationSolver extends BaseSolver {
       readonly preserveRouteEndpoints?: boolean
       readonly useTraceWidthAwareClearance?: boolean
       readonly enableVertexShortcuts?: boolean
+      /** Leave corner finishing to the caller when clearance repair follows. */
+      readonly enableChamfers?: boolean
       readonly terminalLayerIndicesByPcbPortId?: ReadonlyMap<
         string,
         ReadonlySet<number>
@@ -429,8 +431,9 @@ export class TraceSimplificationSolver extends BaseSolver {
             unsimplifiedHdRoutes: this.hdRoutes,
             // Keep finishing cuts out of the next via and path searches.
             isFinalPass:
+              this.simplificationConfig.enableChamfers !== false &&
               this.simplificationPipelineLoops + 1 ===
-              this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
+                this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             obstacles: [...this.simplificationConfig.obstacles],
             connMap: this.simplificationConfig.connMap,
