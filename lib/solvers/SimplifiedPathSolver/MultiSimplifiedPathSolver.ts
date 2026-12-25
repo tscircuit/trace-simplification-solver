@@ -27,6 +27,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
   connMap: ConnectivityMap
   colorMap: Record<string, string>
   outline?: Array<{ x: number; y: number }>
+  private readonly clearance: number
   minBoardEdgeClearance: number
   defaultViaDiameter: number
   useTraceWidthAwareClearance: boolean
@@ -42,6 +43,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     connMap?: ConnectivityMap
     colorMap?: Record<string, string>
     outline?: Array<{ x: number; y: number }>
+    clearance?: number
     minBoardEdgeClearance?: number
     defaultViaDiameter?: number
     useTraceWidthAwareClearance?: boolean
@@ -67,6 +69,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.connMap = params.connMap || new ConnectivityMap({})
     this.colorMap = params.colorMap || {}
     this.outline = params.outline
+    this.clearance = params.clearance ?? 0.1
     this.minBoardEdgeClearance = params.minBoardEdgeClearance ?? 0.2
     this.defaultViaDiameter = params.defaultViaDiameter ?? 0.3
     this.useTraceWidthAwareClearance =
@@ -103,6 +106,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         connMap: this.connMap,
         colorMap: this.colorMap,
         outline: this.outline,
+        clearance: this.clearance,
         minBoardEdgeClearance: this.minBoardEdgeClearance,
         useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
         geometryQuery: {
@@ -132,6 +136,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
           connMap: this.connMap,
           colorMap: this.colorMap,
           outline: this.outline,
+          clearance: this.clearance,
           minBoardEdgeClearance: this.minBoardEdgeClearance,
           useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
           geometryQuery: {

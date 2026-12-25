@@ -1,3 +1,4 @@
+import { getViaPointIndexes } from "./getViaPointIndexes"
 import { ObstacleSpatialHashIndex } from "../../data-structures/ObstacleTree"
 import { BaseSolver } from "../BaseSolver"
 import {
@@ -17,6 +18,7 @@ import {
 
 export interface SameNetViaMergerSolverInput {
   inputHdRoutes: HighDensityRoute[]
+  clearance?: number
   /** Keep cleanup from adding connections around unmodified routes. */
   preserveOtherRouteTopology?: boolean
   /** Routed copper that participates in collision checks but is never changed. */
@@ -42,183 +44,22 @@ type Via = {
   mutable: boolean
 }
 
+type RetainedAnchors = Map<
+  HighDensityRoute["route"][number],
+  "before" | "after"
+>
+
+type ViaGroup = { keep: Via; remove: Via[]; shared: boolean }
+
 const NEAR_VIA_MERGE_DISTANCE_MULTIPLIER = 2.5
 const OBSTACLE_MARGIN = 0.1
 
 const viaTransitionClusterTouchesRouteEndpoint = (
   route: HighDensityRoute,
-  viaPoint: { x: number; y: number },
+  via: HighDensityRoute["vias"][number],
 ): boolean => {
-  for (let pointIndex = 0; pointIndex < route.route.length - 1; pointIndex++) {
-    const point = route.route[pointIndex]!
-    const nextPoint = route.route[pointIndex + 1]!
-    if (
-      point.z === nextPoint.z ||
-      point.x !== viaPoint.x ||
-      point.y !== viaPoint.y ||
-      nextPoint.x !== viaPoint.x ||
-      nextPoint.y !== viaPoint.y
-    ) {
-      continue
-    }
-
-    let clusterStartIndex = pointIndex
-    while (
-      clusterStartIndex > 0 &&
-      route.route[clusterStartIndex - 1]!.x === viaPoint.x &&
-      route.route[clusterStartIndex - 1]!.y === viaPoint.y
-    ) {
-      clusterStartIndex--
-    }
-    let clusterEndIndex = pointIndex + 1
-    while (
-      clusterEndIndex < route.route.length - 1 &&
-      route.route[clusterEndIndex + 1]!.x === viaPoint.x &&
-      route.route[clusterEndIndex + 1]!.y === viaPoint.y
-    ) {
-      clusterEndIndex++
-    }
-    if (clusterStartIndex === 0 || clusterEndIndex === route.route.length - 1) {
-      return true
-    }
-  }
-  return false
-}
-
-const tryGetNetForRoute = (
-  connMap: ConnectivityMap,
-  route: HighDensityRoute,
-  netByConnectionName?: ReadonlyMap<string, string>,
-): string | undefined =>
-  netByConnectionName?.get(route.connectionName) ??
-  connMap.idToNetMap[route.connectionName] ??
-  (route.rootConnectionName
-    ? connMap.idToNetMap[route.rootConnectionName]
-    : undefined)
-
-const getNetForRoute = (
-  connMap: ConnectivityMap,
-  route: HighDensityRoute,
-  netByConnectionName?: ReadonlyMap<string, string>,
-): string => {
-  const net = tryGetNetForRoute(connMap, route, netByConnectionName)
-  if (!net) {
-    throw new Error(
-      `SameNetViaMergerSolver could not find net for route "${route.connectionName}"`,
-    )
-  }
-
-  return net
-}
-
-const obstacleIsSameNet = (
-  connMap: ConnectivityMap,
-  obstacle: Obstacle,
-  via: Via,
-): boolean => {
-  for (const connectedId of obstacle.connectedTo) {
-    if (connectedId === via.net) return true
-    if (connMap.idToNetMap[connectedId] === via.net) return true
-    if (connMap.areIdsConnected(connectedId, via.net)) return true
-  }
-
-  return false
-}
-
-const canMoveViaTo = (
-  viaToRemove: Via,
-  viaKeep: Via,
-  context: {
-    connMap: ConnectivityMap
-    mergedViaHdRoutes: HighDensityRoute[]
-    hdRouteSHI: HighDensityRouteSpatialIndex
-    obstacleSHI: ObstacleSpatialHashIndex
-    netByConnectionName?: ReadonlyMap<string, string>
-  },
-): boolean => {
-  const route = context.mergedViaHdRoutes[viaToRemove.routeIndex]
-  if (!route) {
-    throw new Error(
-      `SameNetViaMergerSolver could not find route for via at index ${viaToRemove.routeIndex}`,
-    )
-  }
-
-  const transitionLayers = new Set<number>()
-  for (let i = 1; i < route.route.length; i++) {
-    const prev = route.route[i - 1]
-    const curr = route.route[i]
-    if (prev.z === curr.z) continue
-    if (prev.x !== viaToRemove.x || prev.y !== viaToRemove.y) continue
-    if (curr.x !== viaToRemove.x || curr.y !== viaToRemove.y) continue
-
-    transitionLayers.add(prev.z)
-    transitionLayers.add(curr.z)
-  }
-
-  if (transitionLayers.size === 0) {
-    throw new Error(
-      `SameNetViaMergerSolver could not find transition layers for via at (${viaToRemove.x}, ${viaToRemove.y})`,
-    )
-  }
-
-  for (const z of transitionLayers) {
-    const traceThickness = route.traceThickness
-    const start = { x: viaToRemove.x, y: viaToRemove.y, z }
-    const end = { x: viaKeep.x, y: viaKeep.y, z }
-
-    if (start.x === end.x && start.y === end.y) continue
-
-    const conflictingRoutes = context.hdRouteSHI.getConflictingRoutesForSegment(
-      start,
-      end,
-      traceThickness / 2,
-    )
-
-    for (const { conflictingRoute, distance } of conflictingRoutes) {
-      if (conflictingRoute.connectionName === route.connectionName) continue
-      if (
-        tryGetNetForRoute(
-          context.connMap,
-          conflictingRoute,
-          context.netByConnectionName,
-        ) === viaToRemove.net
-      )
-        continue
-
-      const minDistance =
-        traceThickness / 2 + conflictingRoute.traceThickness / 2
-      if (distance < minDistance) return false
-    }
-
-    const segmentBox = {
-      centerX: (start.x + end.x) / 2,
-      centerY: (start.y + end.y) / 2,
-      width: Math.abs(start.x - end.x),
-      height: Math.abs(start.y - end.y),
-    }
-    const searchMargin = traceThickness / 2 + OBSTACLE_MARGIN
-    const obstacles = context.obstacleSHI.searchArea(
-      segmentBox.centerX,
-      segmentBox.centerY,
-      segmentBox.width + searchMargin * 2,
-      segmentBox.height + searchMargin * 2,
-    )
-
-    for (const obstacle of obstacles) {
-      if (!obstacle.__zLayers) {
-        throw new Error(
-          `SameNetViaMergerSolver found obstacle without zLayers near via at (${viaToRemove.x}, ${viaToRemove.y})`,
-        )
-      }
-      if (!obstacle.__zLayers.includes(z)) continue
-      if (obstacleIsSameNet(context.connMap, obstacle, viaToRemove)) continue
-      if (segmentToBoxMinDistance(start, end, obstacle) < searchMargin) {
-        return false
-      }
-    }
-  }
-
-  return true
+  const indexes = getViaPointIndexes(route, via)
+  return indexes.has(0) || indexes.has(route.route.length - 1)
 }
 
 export class SameNetViaMergerSolver extends BaseSolver {
@@ -283,6 +124,25 @@ export class SameNetViaMergerSolver extends BaseSolver {
     this.rebuildVias()
   }
 
+  private tryGetNetForRoute(route: HighDensityRoute): string | undefined {
+    return (
+      this.netByConnectionName?.get(route.connectionName) ??
+      this.connMap.idToNetMap[route.connectionName] ??
+      (route.rootConnectionName
+        ? this.connMap.idToNetMap[route.rootConnectionName]
+        : undefined)
+    )
+  }
+
+  private obstacleIsSameNet(obstacle: Obstacle, via: Via): boolean {
+    return obstacle.connectedTo.some(
+      (connectedId) =>
+        connectedId === via.net ||
+        this.connMap.idToNetMap[connectedId] === via.net ||
+        this.connMap.areIdsConnected(connectedId, via.net),
+    )
+  }
+
   private rebuildVias(): void {
     this.vias = []
     this.viasByNet = new Map<string, Via[]>()
@@ -293,10 +153,13 @@ export class SameNetViaMergerSolver extends BaseSolver {
       mutable: boolean,
     ) => {
       if (route.vias.length === 0) return
-      const net = mutable
-        ? getNetForRoute(this.connMap, route, this.netByConnectionName)
-        : tryGetNetForRoute(this.connMap, route, this.netByConnectionName)
-      if (!net) return
+      const net = this.tryGetNetForRoute(route)
+      if (!net) {
+        if (!mutable) return
+        throw new Error(
+          `SameNetViaMergerSolver could not find net for route "${route.connectionName}"`,
+        )
+      }
 
       for (let j = 0; j < route.vias.length; j++) {
         const viaPoint = route.vias[j]
@@ -371,11 +234,7 @@ export class SameNetViaMergerSolver extends BaseSolver {
       return true
 
     for (const route of this.input.otherHdRoutes ?? []) {
-      if (
-        tryGetNetForRoute(this.connMap, route, this.netByConnectionName) !==
-        keep.net
-      )
-        continue
+      if (this.tryGetNetForRoute(route) !== keep.net) continue
       for (let index = 1; index < route.route.length; index++) {
         const start = route.route[index - 1]!
         const end = route.route[index]!
@@ -395,18 +254,14 @@ export class SameNetViaMergerSolver extends BaseSolver {
     return false
   }
 
-  private getOffendingViaGroupsBatch(): Array<{ keep: Via; remove: Via[] }> {
-    const groups: Array<{ keep: Via; remove: Via[] }> = []
+  private getOffendingViaGroupsBatch(): ViaGroup[] {
+    const groups: ViaGroup[] = []
     const touchedViaKeys = new Set<string>()
-    const candidateGroups: Array<{ keep: Via; remove: Via[] }> = []
+    const candidateGroups: ViaGroup[] = []
 
     const immutableNets = new Set<Via["net"]>()
     for (const route of this.input.otherHdRoutes ?? []) {
-      const net = tryGetNetForRoute(
-        this.connMap,
-        route,
-        this.netByConnectionName,
-      )
+      const net = this.tryGetNetForRoute(route)
       if (net !== undefined) immutableNets.add(net)
     }
 
@@ -439,6 +294,8 @@ export class SameNetViaMergerSolver extends BaseSolver {
 
       for (let viaIndex = 0; viaIndex < viasInNet.length; viaIndex++) {
         const keep = viasInNet[viaIndex]
+        const shared =
+          viasAtLocation.get(this.getViaLocationKey(keep))!.length > 1
         const cellX = Math.floor(keep.x / cellSize)
         const cellY = Math.floor(keep.y / cellSize)
         const neighborCellRadius = Math.ceil(NEAR_VIA_MERGE_DISTANCE_MULTIPLIER)
@@ -469,29 +326,21 @@ export class SameNetViaMergerSolver extends BaseSolver {
               const squaredDistance = pairDx * pairDx + pairDy * pairDy
               const directOverlapDistance =
                 keep.diameter / 2 + candidate.diameter / 2
+              // For a shared drill, measure the short link to the edge of its pad.
               const nearMergeDistance =
-                directOverlapDistance * NEAR_VIA_MERGE_DISTANCE_MULTIPLIER
+                directOverlapDistance * NEAR_VIA_MERGE_DISTANCE_MULTIPLIER +
+                (shared ? keep.diameter / 2 : 0)
 
               // Co-located route entries already describe one physical via.
               if (squaredDistance === 0) continue
 
               if (
-                squaredDistance <=
-                directOverlapDistance * directOverlapDistance
-              ) {
-                remove.push(candidate)
-                continue
-              }
-
-              if (
                 squaredDistance <= nearMergeDistance * nearMergeDistance &&
-                canMoveViaTo(candidate, keep, {
-                  connMap: this.connMap,
-                  mergedViaHdRoutes: this.mergedViaHdRoutes,
-                  hdRouteSHI: this.hdRouteSHI,
-                  obstacleSHI: this.obstacleSHI,
-                  netByConnectionName: this.netByConnectionName,
-                })
+                this.planMove({
+                  viaToRemove: candidate,
+                  viaKeep: keep,
+                  shared,
+                }) !== null
               ) {
                 remove.push(candidate)
               }
@@ -511,7 +360,7 @@ export class SameNetViaMergerSolver extends BaseSolver {
               .every((attached) => attached.mutable && removable.has(attached)),
         )
         if (completeLocations.length > 0) {
-          candidateGroups.push({ keep, remove: completeLocations })
+          candidateGroups.push({ keep, remove: completeLocations, shared })
         }
       }
     }
@@ -540,7 +389,11 @@ export class SameNetViaMergerSolver extends BaseSolver {
       )
       if (remove.length === 0) continue
 
-      groups.push({ keep: candidateGroup.keep, remove })
+      groups.push({
+        keep: candidateGroup.keep,
+        remove,
+        shared: candidateGroup.shared,
+      })
       touchedViaKeys.add(keepKey)
       for (const viaToRemove of remove) {
         touchedViaKeys.add(this.getViaLocationKey(viaToRemove))
@@ -550,7 +403,125 @@ export class SameNetViaMergerSolver extends BaseSolver {
     return groups
   }
 
-  private moveViaTo(viaToRemove: Via, viaKeep: Via, rebuildVias = true): void {
+  private planMove({
+    viaToRemove,
+    viaKeep,
+    shared,
+  }: {
+    viaToRemove: Via
+    viaKeep: Via
+    shared: boolean
+  }): RetainedAnchors | null {
+    const route = this.mergedViaHdRoutes[viaToRemove.routeIndex]
+    if (!route) {
+      throw new Error(
+        `SameNetViaMergerSolver could not find route for via at index ${viaToRemove.routeIndex}`,
+      )
+    }
+
+    // Moving a via changes the attached wire segments. The line between
+    // the old and new via centers is not the copper that will be emitted.
+    const moved = getViaPointIndexes(route, viaToRemove)
+    if (!moved.size)
+      throw new Error(`Missing transition for via on "${route.connectionName}"`)
+    const retained: RetainedAnchors = new Map()
+    for (let i = 1; i < route.route.length; i++) {
+      if (moved.has(i - 1) === moved.has(i)) continue
+      const start = route.route[moved.has(i) ? i - 1 : i]!
+      const z = start.z
+      const end = { x: viaKeep.x, y: viaKeep.y, z }
+      const traceThickness = Math.max(
+        route.route[i - 1].traceThickness ?? route.traceThickness,
+        route.route[i].traceThickness ?? route.traceThickness,
+      )
+      const searchMargin =
+        traceThickness / 2 + (this.input.clearance ?? OBSTACLE_MARGIN)
+      if (this.isClearLink({ start, end, route, viaToRemove, searchMargin }))
+        continue
+
+      // Keep the old wire intact on this layer and extend it to an
+      // existing shared drill only when the full extra segment is clear.
+      const anchor = { x: viaToRemove.x, y: viaToRemove.y, z }
+      if (
+        !shared ||
+        !this.isClearLink({
+          start: anchor,
+          end,
+          route,
+          viaToRemove,
+          searchMargin,
+        })
+      )
+        return null
+      if (moved.has(i)) retained.set(route.route[i], "before")
+      else retained.set(route.route[i - 1], "after")
+    }
+    return retained
+  }
+
+  private isClearLink({
+    start,
+    end,
+    route,
+    viaToRemove,
+    searchMargin,
+  }: {
+    start: HighDensityRoute["route"][number]
+    end: HighDensityRoute["route"][number]
+    route: HighDensityRoute
+    viaToRemove: Via
+    searchMargin: number
+  }): boolean {
+    if (
+      this.hdRouteSHI.hasConflictingRoutesForSegment(
+        start,
+        end,
+        searchMargin,
+        (other) =>
+          other.connectionName === route.connectionName ||
+          this.tryGetNetForRoute(other) === viaToRemove.net,
+      )
+    )
+      return false
+
+    const segmentBox = {
+      centerX: (start.x + end.x) / 2,
+      centerY: (start.y + end.y) / 2,
+      width: Math.abs(start.x - end.x),
+      height: Math.abs(start.y - end.y),
+    }
+    const obstacles = this.obstacleSHI.searchArea(
+      segmentBox.centerX,
+      segmentBox.centerY,
+      segmentBox.width + searchMargin * 2,
+      segmentBox.height + searchMargin * 2,
+    )
+
+    for (const obstacle of obstacles) {
+      if (!obstacle.__zLayers) {
+        throw new Error(
+          `SameNetViaMergerSolver found obstacle without zLayers near via at (${viaToRemove.x}, ${viaToRemove.y})`,
+        )
+      }
+      if (!obstacle.__zLayers.includes(start.z)) continue
+      if (this.obstacleIsSameNet(obstacle, viaToRemove)) continue
+      if (segmentToBoxMinDistance(start, end, obstacle) < searchMargin) {
+        return false
+      }
+    }
+
+    return true
+  }
+
+  private moveViaTo({
+    viaToRemove,
+    viaKeep,
+    retained,
+  }: {
+    viaToRemove: Via
+    viaKeep: Via
+    retained: RetainedAnchors
+  }): void {
     if (!viaToRemove.mutable) {
       throw new Error(
         "SameNetViaMergerSolver cannot mutate an immutable via anchor",
@@ -564,48 +535,18 @@ export class SameNetViaMergerSolver extends BaseSolver {
     }
 
     const route = routeToUpdate.route
-    const routePointIndexesToMove = new Set<number>()
+    const routePointIndexesToMove = getViaPointIndexes(
+      routeToUpdate,
+      viaToRemove,
+    )
     let replacedVia = false
-
-    for (let j = route.length - 1; j >= 1; j--) {
-      const prev = route[j - 1]
-      const curr = route[j]
-      if (prev.z === curr.z) continue
-      if (prev.x !== viaToRemove.x || prev.y !== viaToRemove.y) continue
-      if (curr.x !== viaToRemove.x || curr.y !== viaToRemove.y) continue
-
-      let clusterStartIndex = j - 1
-      while (
-        clusterStartIndex > 0 &&
-        route[clusterStartIndex - 1]!.x === viaToRemove.x &&
-        route[clusterStartIndex - 1]!.y === viaToRemove.y
-      ) {
-        clusterStartIndex--
-      }
-
-      let clusterEndIndex = j
-      while (
-        clusterEndIndex < route.length - 1 &&
-        route[clusterEndIndex + 1]!.x === viaToRemove.x &&
-        route[clusterEndIndex + 1]!.y === viaToRemove.y
-      ) {
-        clusterEndIndex++
-      }
-
-      for (let k = clusterStartIndex; k <= clusterEndIndex; k++) {
-        routePointIndexesToMove.add(k)
-      }
-    }
-
-    if (routePointIndexesToMove.size === 0) {
-      throw new Error(
-        `SameNetViaMergerSolver could not find route transition for via at (${viaToRemove.x}, ${viaToRemove.y}) on route "${routeToUpdate.connectionName}"`,
-      )
-    }
-
-    for (const routePointIndex of routePointIndexesToMove) {
-      const point = route[routePointIndex]
-      route[routePointIndex] = { ...point, x: viaKeep.x, y: viaKeep.y }
+    // Another site on this route may already have inserted a point.
+    // Match anchors by identity, then edit this run from the end.
+    for (const index of [...routePointIndexesToMove].reverse()) {
+      const point = route[index]
+      const side = retained.get(point)
+      route[index] = { ...point, x: viaKeep.x, y: viaKeep.y }
+      if (side) route.splice(side === "before" ? index : index + 1, 0, point)
     }
 
     // Each route must retain its layer-transition via, even when the physical
@@ -622,7 +563,6 @@ export class SameNetViaMergerSolver extends BaseSolver {
     }
 
     this.dedupeRouteVias(routeToUpdate)
-    if (rebuildVias) this.rebuildVias()
   }
 
   _step(): void {
@@ -634,15 +574,32 @@ export class SameNetViaMergerSolver extends BaseSolver {
     }
 
     let mergedViaCount = 0
+    let mergedViaGroups = 0
     for (const group of groups) {
-      for (const viaToRemove of group.remove) {
-        this.moveViaTo(viaToRemove, group.keep, false)
+      // Earlier groups can move copper into another candidate's path.
+      // Revalidate every attached wire before moving a shared site.
+      const plans = group.remove.map((via) => ({
+        via,
+        retained: this.planMove({
+          viaToRemove: via,
+          viaKeep: group.keep,
+          shared: group.shared,
+        }),
+      }))
+      if (plans.some((plan) => plan.retained === null)) continue
+      for (const { via, retained } of plans) {
+        this.moveViaTo({
+          viaToRemove: via,
+          viaKeep: group.keep,
+          retained: retained!,
+        })
         mergedViaCount++
       }
+      mergedViaGroups++
+      this.hdRouteSHI = this.createHdRouteSpatialIndex()
     }
     this.rebuildVias()
-    this.hdRouteSHI = this.createHdRouteSpatialIndex()
-    this.stats.mergedViaGroups = groups.length
+    this.stats.mergedViaGroups = mergedViaGroups
     this.stats.mergedViaCount = mergedViaCount
   }
 

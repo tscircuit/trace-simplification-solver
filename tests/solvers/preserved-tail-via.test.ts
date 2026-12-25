@@ -40,6 +40,7 @@ test("terminal drill on a short blocked fanout", async (): Promise<void> => {
     { ...via, z: 0 },
     { ...via, z: 1 },
   ])
+  expect(solver.simplifiedRoute.vias).toEqual([via])
   const graphics = solver.getVisualsForNewRouteAndObstacles()
   graphics.points = []
   graphics.texts = [
