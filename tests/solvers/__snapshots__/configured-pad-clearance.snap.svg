@@ -1,0 +1,44 @@
+<svg width="720" height="320" viewBox="0 0 720 320" xmlns="http://www.w3.org/2000/svg"><rect width="100%" height="100%" fill="white"/><g><polyline data-points="-1,0 1,0" data-type="line" data-label="signal (z=0)" points="66.42201834862385,202.2018348623853 653.5779816513761,202.2018348623853" fill="none" stroke="red" stroke-linejoin="round" stroke-width="29.357798165137616"/></g><g><rect data-type="rect" data-label="Obstacle (Z: 0)" data-x="0" data-y="0.2765" x="330.64220183486236" y="91.66972477064218" width="58.715596330275275" height="58.71559633027525" fill="rgba(255, 0, 0, 0.2)" stroke="black" stroke-width="0.00340625"/></g><text data-type="text" data-label="Pad gap  0.1265 mm    /    Minimum  0.127 mm" data-x="0" data-y="0.52" x="360" y="49.54128440366972" fill="black" font-size="19.08256880733945" font-family="sans-serif" text-anchor="middle" dominant-baseline="central">Pad gap  0.1265 mm    /    Minimum  0.127 mm</text><text data-type="text" data-label="Top copper" data-x="0" data-y="-0.24" x="360" y="272.6605504587156" fill="black" font-size="14.678899082568808" font-family="sans-serif" text-anchor="middle" dominant-baseline="central">Top copper</text><g id="crosshair" style="display: none"><line id="crosshair-h" y1="0" y2="320" stroke="#666" stroke-width="0.5"/><line id="crosshair-v" x1="0" x2="720" stroke="#666" stroke-width="0.5"/><text id="coordinates" font-family="monospace" font-size="12" fill="#666"></text></g><script><![CDATA[
+              document.currentScript.parentElement.addEventListener('mousemove', (e) => {
+                const svg = e.currentTarget;
+                const rect = svg.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+                const crosshair = svg.getElementById('crosshair');
+                const h = svg.getElementById('crosshair-h');
+                const v = svg.getElementById('crosshair-v');
+                const coords = svg.getElementById('coordinates');
+                
+                crosshair.style.display = 'block';
+                h.setAttribute('x1', '0');
+                h.setAttribute('x2', '720');
+                h.setAttribute('y1', y);
+                h.setAttribute('y2', y);
+                v.setAttribute('x1', x);
+                v.setAttribute('x2', x);
+                v.setAttribute('y1', '0');
+                v.setAttribute('y2', '320');
+
+                // Calculate real coordinates using inverse transformation
+                const matrix = {"a":293.57798165137615,"c":0,"e":360,"b":0,"d":-293.57798165137615,"f":202.2018348623853};
+                // Manually invert and apply the affine transform
+                // Since we only use translate and scale, we can directly compute:
+                // x' = (x - tx) / sx
+                // y' = (y - ty) / sy
+                const sx = matrix.a;
+                const sy = matrix.d;
+                const tx = matrix.e; 
+                const ty = matrix.f;
+                const realPoint = {
+                  x: (x - tx) / sx,
+                  y: (y - ty) / sy // Flip y back since we used negative scale
+                }
+                
+                coords.textContent = `(${realPoint.x.toFixed(2)}, ${realPoint.y.toFixed(2)})`;
+                coords.setAttribute('x', (x + 5).toString());
+                coords.setAttribute('y', (y - 5).toString());
+              });
+              document.currentScript.parentElement.addEventListener('mouseleave', () => {
+                document.currentScript.parentElement.getElementById('crosshair').style.display = 'none';
+              });
+            ]]></script></svg>
