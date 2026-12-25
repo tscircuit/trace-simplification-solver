@@ -5,5 +5,8 @@
   "inputSha256": "19f7b81d438ddc123461b4ea4c473f963c711a0b9eee205c2d678f0b7504c0b6",
   "traceCount": 384,
   "mutableRouteCount": 380,
-  "obstacleCount": 397
+  "obstacleCount": 397,
+  "pourSource": "t113-linux-exact-unrouted.circuit.json.gz",
+  "pourSha256": "d653a9c435823cbdec34482294c3236ded8e06117f4e23b76b3f1de2ced76420",
+  "viaHoleDiameter": 0.2
 }

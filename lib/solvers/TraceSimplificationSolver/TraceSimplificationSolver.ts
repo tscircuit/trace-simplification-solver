@@ -1,5 +1,7 @@
 import { getClearanceObstacle } from "../../utils/getClearanceObstacle"
 import { BaseSolver } from "../BaseSolver"
+import { getCopperColor } from "../../utils/getCopperColor"
+import { safeTransparentize } from "../colors"
 import { HighDensityRoute } from "../../types/high-density-types"
 import { Obstacle } from "../../types"
 import { ConnectivityMap } from "circuit-json-to-connectivity-map"
@@ -492,31 +494,23 @@ export class TraceSimplificationSolver extends BaseSolver {
       title: "Trace Simplification Solver",
     }
 
-    // Visualize obstacles
-    for (const obstacle of this.simplificationConfig.obstacles) {
-      let fillColor = "rgba(128, 128, 128, 0.2)"
-      const isOnLayer0 = obstacle.__zLayers?.includes(0)
-      const isOnLayer1 = obstacle.__zLayers?.includes(1)
-
-      if (isOnLayer0 && isOnLayer1) {
-        fillColor = "rgba(128, 0, 128, 0.2)"
-      } else if (isOnLayer0) {
-        fillColor = "rgba(255, 0, 0, 0.2)"
-      } else if (isOnLayer1) {
-        fillColor = "rgba(0, 0, 255, 0.2)"
-      }
-
+    const { layerCount, obstacles, otherHdRoutes } = this.simplificationConfig
+    for (const obstacle of obstacles) {
+      const layers = obstacle.__zLayers ?? []
+      const color =
+        layers.length === 1 ? getCopperColor(layers[0]!, layerCount) : "purple"
       visualization.rects.push({
         center: obstacle.center,
         width: obstacle.width,
         height: obstacle.height,
-        fill: fillColor,
-        label: `Obstacle (Z: ${obstacle.__zLayers?.join(", ")})`,
+        layer: `z${layers.join(",")}`,
+        fill: safeTransparentize(color, 0.8),
+        label: `Obstacle (Z: ${layers.join(", ")})`,
       })
     }
 
     // Draw immutable routed copper as subdued, dashed layer-colored peers.
-    for (const route of this.simplificationConfig.otherHdRoutes ?? []) {
+    for (const route of otherHdRoutes ?? []) {
       for (let i = 0; i < route.route.length - 1; i++) {
         const current = route.route[i]
         const next = route.route[i + 1]
@@ -527,10 +521,11 @@ export class TraceSimplificationSolver extends BaseSolver {
             { x: current.x, y: current.y },
             { x: next.x, y: next.y },
           ],
-          strokeColor:
-            current.z === 0
-              ? "rgba(160, 32, 32, 0.55)"
-              : "rgba(32, 32, 160, 0.55)",
+          layer: `z${current.z}`,
+          strokeColor: safeTransparentize(
+            getCopperColor(current.z, layerCount),
+            0.3,
+          ),
           strokeWidth: route.traceThickness,
           strokeDash: [0.08, 0.08],
           label: `${route.connectionName} immutable (z=${current.z})`,
@@ -562,7 +557,8 @@ export class TraceSimplificationSolver extends BaseSolver {
               { x: current.x, y: current.y },
               { x: next.x, y: next.y },
             ],
-            strokeColor: current.z === 0 ? "red" : "blue",
+            layer: `z${current.z}`,
+            strokeColor: getCopperColor(current.z, layerCount),
             strokeWidth: route.traceThickness,
             label: `${route.connectionName} (z=${current.z})`,
           })
