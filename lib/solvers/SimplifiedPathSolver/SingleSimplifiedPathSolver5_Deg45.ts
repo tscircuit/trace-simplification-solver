@@ -1,3 +1,5 @@
+import { getMaxTraceThickness } from "./getMaxTraceThickness"
+export { getMaxTraceThickness } from "./getMaxTraceThickness"
 import {
   doSegmentsIntersect,
   pointToSegmentDistance,
@@ -26,6 +28,22 @@ interface Point {
   x: number
   y: number
   z: number
+}
+
+type RoutePoint = HighDensityIntraNodeRoute["route"][number]
+
+export function formsRightAngle(
+  previous: Point,
+  corner: Point,
+  next: Point,
+): boolean {
+  if (previous.z !== corner.z || next.z !== corner.z) return false
+  const dx = previous.x - corner.x
+  const dy = previous.y - corner.y
+  const ex = next.x - corner.x
+  const ey = next.y - corner.y
+  const scale = Math.hypot(dx, dy) * Math.hypot(ex, ey)
+  return scale > 0 && Math.abs(dx * ex + dy * ey) <= 1e-6 * scale
 }
 
 interface PathSegment {
@@ -71,7 +89,10 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
   segmentTree!: SegmentTree
 
   OBSTACLE_MARGIN: number
+  private readonly holeCenterlineClearance: number
   private readonly isFinalPass: boolean
+  private readonly isCoarsePass: boolean
+  readonly shortcutJoins: Point[] = []
   TRACE_THICKNESS = 0.15
   private useTraceWidthAwareClearance = false
   private clearanceTraceThickness = this.TRACE_THICKNESS
@@ -99,12 +120,15 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
   constructor(
     params: ConstructorParameters<typeof SingleSimplifiedPathSolver>[0] & {
+      minTraceToHoleEdgeClearance?: number
       clearance?: number
       isFinalPass?: boolean
+      isCoarsePass?: boolean
       useTraceWidthAwareClearance?: boolean
       geometryQuery?: {
         index: PathSimplificationGeometryIndex
         routeIndex: number
+        maxTraceThickness?: number
       }
     },
   ) {
@@ -112,12 +136,19 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
     this.OBSTACLE_MARGIN = params.clearance ?? 0.1
     this.isFinalPass = params.isFinalPass ?? true
+    this.isCoarsePass = params.isCoarsePass ?? false
     this.cachedValidPathSegments = new Set()
     this.useTraceWidthAwareClearance =
       params.useTraceWidthAwareClearance ?? false
     this.clearanceTraceThickness = this.useTraceWidthAwareClearance
       ? this.inputRoute.traceThickness
       : this.TRACE_THICKNESS
+
+    this.holeCenterlineClearance =
+      params.minTraceToHoleEdgeClearance === undefined
+        ? this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2
+        : params.minTraceToHoleEdgeClearance +
+          this.inputRoute.traceThickness / 2
 
     // Handle empty or single-point routes
     if (this.inputRoute.route.length <= 1) {
@@ -137,15 +168,8 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity },
     )
     const maximumOtherTraceThickness = this.useTraceWidthAwareClearance
-      ? Math.max(
-          0,
-          ...this.otherHdRoutes.flatMap((route) => [
-            route.traceThickness,
-            ...route.route.map(
-              (point) => point.traceThickness ?? route.traceThickness,
-            ),
-          ]),
-        )
+      ? (params.geometryQuery?.maxTraceThickness ??
+        getMaxTraceThickness(this.otherHdRoutes))
       : this.TRACE_THICKNESS
     const routeSegmentMargin = this.useTraceWidthAwareClearance
       ? this.OBSTACLE_MARGIN +
@@ -161,8 +185,12 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       height: bounds.maxY - bounds.minY,
     }
 
-    const obstacleMargin =
+    const copperObstacleMargin =
       this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2
+    const obstacleMargin = Math.max(
+      this.holeCenterlineClearance,
+      copperObstacleMargin,
+    )
     const candidateObstacles = params.geometryQuery
       ? params.geometryQuery.index.getCandidateObstacles(
           {
@@ -202,7 +230,9 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
         if (
           distance <
-          this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2
+          (obstacle.isNonPlatedHole
+            ? this.holeCenterlineClearance
+            : copperObstacleMargin)
         ) {
           return true
         }
@@ -479,12 +509,20 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
         continue
       }
 
-      const distToObstacle = segmentToBoxMinDistance(start, end, obstacle)
+      const distToObstacle =
+        obstacle.isNonPlatedHole &&
+        obstacle.shape === "circle" &&
+        obstacle.width === obstacle.height
+          ? pointToSegmentDistance(obstacle.center, start, end) -
+            obstacle.width / 2
+          : segmentToBoxMinDistance(start, end, obstacle)
 
       // Check if the line might intersect with this obstacle's borders
       if (
         distToObstacle <
-        this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2
+        (obstacle.isNonPlatedHole
+          ? this.holeCenterlineClearance
+          : this.OBSTACLE_MARGIN + this.clearanceTraceThickness / 2)
       ) {
         return false
       }
@@ -658,17 +696,37 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     return false
   }
 
+  private hasWidthChange(point: RoutePoint): boolean {
+    return (
+      point.traceThickness !== undefined &&
+      point.traceThickness !== this.inputRoute.traceThickness
+    )
+  }
+
   // Two legal 45° paths can meet at a right angle. Only cut the join
   // when the diagonal passes the same clearance checks as the paths.
-  private chamferPathJoin(next: Point): void {
-    const previous = this.newRoute.at(-2)
-    const corner = this.newRoute.at(-1)
-    if (!previous || !corner || previous.z !== corner.z || next.z !== corner.z)
+  private chamferPathJoin(
+    index: number,
+    next: RoutePoint,
+    widthsAssigned = false,
+  ): void {
+    const previous = this.newRoute[index - 1]
+    const corner = this.newRoute[index]
+    if (!previous || !corner || !formsRightAngle(previous, corner, next)) return
+    // During simplification, explicit widths mark anchors. After width selection
+    // every point can have a width, including the interior of a uniform run.
+    if (
+      !widthsAssigned &&
+      (previous.traceThickness !== undefined ||
+        corner.traceThickness !== undefined)
+    )
       return
     if (
       corner.pcb_port_id ||
-      corner.traceThickness !== undefined ||
-      previous.traceThickness !== undefined ||
+      "terminalApproach" in corner ||
+      this.hasWidthChange(previous) ||
+      this.hasWidthChange(corner) ||
+      this.hasWidthChange(next) ||
       previous.toNextSegmentCircuitJsonMetadata ||
       corner.toNextSegmentCircuitJsonMetadata ||
       previous.toNextSegmentType ||
@@ -683,8 +741,6 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     const ey = next.y - corner.y
     const incoming = Math.hypot(dx, dy)
     const outgoing = Math.hypot(ex, ey)
-    if (!incoming || !outgoing) return
-    if (Math.abs(dx * ex + dy * ey) > 1e-6 * incoming * outgoing) return
 
     const width = this.inputRoute.traceThickness
     if (!(width > 0) || width > this.clearanceTraceThickness) return
@@ -702,8 +758,29 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
       }
       if (this.touchesJunction(corner, cut + width / 2)) continue
       if (this.isValidPathSegment(start, end)) {
-        this.newRoute.splice(-1, 1, start, end)
+        this.newRoute.splice(index, 1, start, end)
         return
+      }
+    }
+  }
+
+  /** Keep the repaired path and all of its via locations. */
+  chamferCorners(): HighDensityIntraNodeRoute {
+    const { route } = this.inputRoute
+    this.newRoute = route.slice()
+    for (let i = route.length - 2; i > 0; i--) {
+      this.chamferPathJoin(i, this.newRoute[i + 1], true)
+    }
+    if (this.newRoute.length === route.length) return this.inputRoute
+    return { ...this.inputRoute, route: this.newRoute }
+  }
+
+  chamferSurvivingShortcutJoins(joins: Point[]): void {
+    const key = ({ x, y, z }: Point): string => `${x},${y},${z}`
+    const joinKeys = new Set(joins.map(key))
+    for (let index = this.newRoute.length - 2; index > 0; index--) {
+      if (joinKeys.has(key(this.newRoute[index]))) {
+        this.chamferPathJoin(index, this.newRoute[index + 1])
       }
     }
   }
@@ -714,8 +791,11 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
 
     const last = this.newRoute.at(-1)
     const joinsPrevious = last && this.arePointsEqual(last, path[0])
-    if (this.isFinalPass && joinsPrevious && path.length > 1)
-      this.chamferPathJoin(path[1])
+    if (joinsPrevious && path.length > 1) {
+      this.shortcutJoins.push(last)
+      if (this.isFinalPass)
+        this.chamferPathJoin(this.newRoute.length - 1, path[1])
+    }
 
     for (let i = joinsPrevious ? 1 : 0; i < path.length; i++) {
       this.newRoute.push(path[i])
@@ -1082,7 +1162,7 @@ export class SingleSimplifiedPathSolver5 extends SingleSimplifiedPathSolver {
     if (!path45 && !this.lastValidPath) {
       // Coarse passes can jump to the next original vertex. Keep the fine
       // sample spacing on the last pass to find short exits beside pads.
-      if (this.useTraceWidthAwareClearance && !this.isFinalPass) {
+      if (this.useTraceWidthAwareClearance && this.isCoarsePass) {
         this.advanceAlongOriginalSegment()
         return
       }

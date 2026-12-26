@@ -118,6 +118,7 @@ export class TraceSimplificationSolver extends BaseSolver {
       readonly defaultViaDiameter: number
       readonly layerCount: number
       readonly minTraceToPadEdgeClearance?: number
+      readonly minTraceToHoleEdgeClearance?: number
       readonly minBoardEdgeClearance?: number
       readonly otherHdRoutes?: ReadonlyArray<HighDensityRoute>
       readonly netByConnectionName?: ReadonlyMap<string, string>
@@ -126,6 +127,8 @@ export class TraceSimplificationSolver extends BaseSolver {
       readonly preserveRouteEndpoints?: boolean
       readonly useTraceWidthAwareClearance?: boolean
       readonly enableVertexShortcuts?: boolean
+      /** Leave corner finishing to the caller when clearance repair follows. */
+      readonly enableChamfers?: boolean
       readonly terminalLayerIndicesByPcbPortId?: ReadonlyMap<
         string,
         ReadonlySet<number>
@@ -445,8 +448,9 @@ export class TraceSimplificationSolver extends BaseSolver {
             unsimplifiedHdRoutes: this.hdRoutes,
             // Keep finishing cuts out of the next via and path searches.
             isFinalPass:
+              this.simplificationConfig.enableChamfers !== false &&
               this.simplificationPipelineLoops + 1 ===
-              this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
+                this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             obstacles: this.clearanceObstacles,
             connMap: this.simplificationConfig.connMap,
@@ -454,6 +458,8 @@ export class TraceSimplificationSolver extends BaseSolver {
             outline: this.simplificationConfig.outline
               ? [...this.simplificationConfig.outline]
               : undefined,
+            minTraceToHoleEdgeClearance:
+              this.simplificationConfig.minTraceToHoleEdgeClearance,
             clearance: this.clearance,
             minBoardEdgeClearance:
               this.simplificationConfig.minBoardEdgeClearance,

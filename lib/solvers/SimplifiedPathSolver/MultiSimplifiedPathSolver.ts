@@ -5,10 +5,20 @@ import { HighDensityIntraNodeRoute } from "../../types/high-density-types"
 import { combineVisualizations } from "../../utils/combineVisualizations"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
 import { BaseSolver } from "../BaseSolver"
-import { SingleSimplifiedPathSolver } from "./SingleSimplifiedPathSolver"
-import { SingleSimplifiedPathSolver5 } from "./SingleSimplifiedPathSolver5_Deg45"
+import {
+  SingleSimplifiedPathSolver5,
+  formsRightAngle,
+  getMaxTraceThickness,
+} from "./SingleSimplifiedPathSolver5_Deg45"
 import { VertexShortcutPathSolver } from "./VertexShortcutPathSolver"
 import { PathSimplificationGeometryIndex } from "../../data-structures/PathSimplificationGeometryIndex"
+
+function hasRightAngle(points: HighDensityIntraNodeRoute["route"]): boolean {
+  for (let i = 1; i + 1 < points.length; i++) {
+    if (formsRightAngle(points[i - 1], points[i], points[i + 1])) return true
+  }
+  return false
+}
 
 export class MultiSimplifiedPathSolver extends BaseSolver {
   override getSolverName(): string {
@@ -19,7 +29,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
   currentUnsimplifiedHdRouteIndex = 0
 
-  activeSubSolver: SingleSimplifiedPathSolver | null = null
+  activeSubSolver: SingleSimplifiedPathSolver5 | null = null
 
   unsimplifiedHdRoutes: HighDensityIntraNodeRoute[]
   otherHdRoutes: ReadonlyArray<HighDensityIntraNodeRoute>
@@ -27,12 +37,14 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
   connMap: ConnectivityMap
   colorMap: Record<string, string>
   outline?: Array<{ x: number; y: number }>
+  minTraceToHoleEdgeClearance?: number
   private readonly clearance: number
   minBoardEdgeClearance: number
   defaultViaDiameter: number
   useTraceWidthAwareClearance: boolean
   enableVertexShortcuts: boolean
   private readonly isFinalPass: boolean
+  private shortcutJoins: SingleSimplifiedPathSolver5["shortcutJoins"] = []
   private readonly geometryIndex: PathSimplificationGeometryIndex
 
   constructor(params: {
@@ -43,6 +55,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     connMap?: ConnectivityMap
     colorMap?: Record<string, string>
     outline?: Array<{ x: number; y: number }>
+    minTraceToHoleEdgeClearance?: number
     clearance?: number
     minBoardEdgeClearance?: number
     defaultViaDiameter?: number
@@ -69,6 +82,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.connMap = params.connMap || new ConnectivityMap({})
     this.colorMap = params.colorMap || {}
     this.outline = params.outline
+    this.minTraceToHoleEdgeClearance = params.minTraceToHoleEdgeClearance
     this.clearance = params.clearance ?? 0.1
     this.minBoardEdgeClearance = params.minBoardEdgeClearance ?? 0.2
     this.defaultViaDiameter = params.defaultViaDiameter ?? 0.3
@@ -85,6 +99,49 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.simplifiedHdRoutes = []
   }
 
+  private getPathConfig(routeIndex: number, maxTraceThickness?: number) {
+    return {
+      obstacles: this.obstacles,
+      connMap: this.connMap,
+      colorMap: this.colorMap,
+      outline: this.outline,
+      minTraceToHoleEdgeClearance: this.minTraceToHoleEdgeClearance,
+      clearance: this.clearance,
+      minBoardEdgeClearance: this.minBoardEdgeClearance,
+      useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
+      geometryQuery: {
+        index: this.geometryIndex,
+        routeIndex,
+        maxTraceThickness,
+      },
+    }
+  }
+
+  /** Finish repaired paths without resampling them or moving vias. */
+  chamferCorners(): HighDensityIntraNodeRoute[] {
+    const routes = this.unsimplifiedHdRoutes
+    const copper = routes.concat(this.otherHdRoutes)
+    const maxTraceThickness = getMaxTraceThickness(copper)
+    let result = routes
+    for (const [routeIndex, inputRoute] of routes.entries()) {
+      if (inputRoute.jumpers?.length || !hasRightAngle(inputRoute.route))
+        continue
+
+      const solver = new SingleSimplifiedPathSolver5({
+        ...this.getPathConfig(routeIndex, maxTraceThickness),
+        inputRoute,
+        otherHdRoutes: copper,
+        useTraceWidthAwareClearance: true,
+      })
+      const finished = solver.chamferCorners()
+      if (finished === inputRoute) continue
+      if (result === routes) result = routes.slice()
+      result[routeIndex] = finished
+      this.geometryIndex.replaceRoute(routeIndex, finished)
+    }
+    return result
+  }
+
   _step() {
     const hdRoute =
       this.unsimplifiedHdRoutes[this.currentUnsimplifiedHdRouteIndex]
@@ -96,23 +153,14 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
       this.activeSubSolver = new SingleSimplifiedPathSolver5({
         inputRoute: hdRoute,
-        isFinalPass: this.isFinalPass,
+        isFinalPass: this.isFinalPass && !this.enableVertexShortcuts,
+        isCoarsePass: !this.isFinalPass,
         otherHdRoutes: this.otherHdRoutes.concat(
           this.unsimplifiedHdRoutes
             .slice(this.currentUnsimplifiedHdRouteIndex + 1)
             .concat(this.simplifiedHdRoutes),
         ),
-        obstacles: this.obstacles,
-        connMap: this.connMap,
-        colorMap: this.colorMap,
-        outline: this.outline,
-        clearance: this.clearance,
-        minBoardEdgeClearance: this.minBoardEdgeClearance,
-        useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
-        geometryQuery: {
-          index: this.geometryIndex,
-          routeIndex: this.currentUnsimplifiedHdRouteIndex,
-        },
+        ...this.getPathConfig(this.currentUnsimplifiedHdRouteIndex),
       })
       this.currentUnsimplifiedHdRouteIndex++
       return
@@ -129,22 +177,19 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         this.enableVertexShortcuts &&
         !(this.activeSubSolver instanceof VertexShortcutPathSolver)
       ) {
+        // Keep the original vertices available to the shortcut search.
+        this.shortcutJoins = this.isFinalPass
+          ? this.activeSubSolver.shortcutJoins
+          : []
         this.activeSubSolver = new VertexShortcutPathSolver({
           inputRoute: this.activeSubSolver.simplifiedRoute,
           otherHdRoutes: this.activeSubSolver.otherHdRoutes,
-          obstacles: this.obstacles,
-          connMap: this.connMap,
-          colorMap: this.colorMap,
-          outline: this.outline,
-          clearance: this.clearance,
-          minBoardEdgeClearance: this.minBoardEdgeClearance,
-          useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
-          geometryQuery: {
-            index: this.geometryIndex,
-            routeIndex: this.currentUnsimplifiedHdRouteIndex - 1,
-          },
+          ...this.getPathConfig(this.currentUnsimplifiedHdRouteIndex - 1),
         })
         return
+      }
+      if (this.activeSubSolver instanceof VertexShortcutPathSolver) {
+        this.activeSubSolver.chamferSurvivingShortcutJoins(this.shortcutJoins)
       }
       const simplifiedRoute = this.activeSubSolver.simplifiedRoute
       this.geometryIndex.replaceRoute(
