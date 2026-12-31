@@ -76,13 +76,21 @@ export class OverlappingTailRepair {
     const radius = tail.route.traceThickness / 2
     const [start] = tail.points
     const end = tail.points.at(-1)!
+    const routeIds = [
+      tail.route.connectionName,
+      tail.route.rootConnectionName,
+    ].filter((id): id is string => id !== undefined)
     return this.options.obstacles.some(
       (pad) =>
         pad.__zLayers?.includes(start.z) &&
         pointToBoxDistance(start, pad) > radius &&
         pointToBoxDistance(end, pad) > radius &&
         pad.connectedTo.some((id) =>
-          this.options.connMap.areIdsConnected(tail.route.connectionName, id),
+          routeIds.some(
+            (routeId) =>
+              id === routeId ||
+              this.options.connMap.areIdsConnected(routeId, id),
+          ),
         ) &&
         tail.points
           .slice(1)
