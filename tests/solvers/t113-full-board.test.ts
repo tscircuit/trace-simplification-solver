@@ -4,7 +4,8 @@ import { readFileSync } from "node:fs"
 import { gunzipSync } from "node:zlib"
 import { segmentToBoxMinDistance } from "@tscircuit/math-utils"
 import { ConnectivityMap } from "circuit-json-to-connectivity-map"
-import { getSvgFromGraphicsObject } from "graphics-debug"
+import type { PcbCopperPour } from "circuit-json"
+import { getT113BoardView } from "../fixtures/t113-full-board/getT113BoardView"
 import {
   TraceSimplificationSolver,
   type TraceSimplificationSolverOptions,
@@ -79,11 +80,31 @@ test("T113-S3 full-board via and pad clearance after simplification", async (): 
   expect(invalidTransitions).toEqual([])
 
   const graphics = solver.visualize()
+  const outputLines = graphics.lines!.filter((line) => !line.strokeDash)
+  const colors = [0, 1, 2, 3].map(
+    (z) => outputLines.find((line) => line.layer === `z${z}`)?.strokeColor,
+  )
+  expect(colors).not.toContain(undefined)
+  expect(new Set(colors).size).toBe(4)
+  expect(graphics.lines!.every((line) => line.layer)).toBeTrue()
+
+  const pourRaw = gunzipSync(
+    readFileSync(
+      new URL(
+        "../fixtures/t113-full-board/ground-pour.json.gz",
+        import.meta.url,
+      ),
+    ),
+  )
+  expect(createHash("sha256").update(pourRaw).digest("hex")).toBe(
+    source.pourSha256,
+  )
+  const pour: PcbCopperPour = JSON.parse(pourRaw.toString())
+  expect(pour.source_net_id).toBe("source_net_21")
   const viaColor = retained ? "#08775d" : "#bc370c"
   const padColor = gap >= minimum ? "#08775d" : "#bc370c"
   // Keep the full board and both callouts at the same scale.
   for (const [center, dx, dy, strokeColor] of [
-    [{ x: 0, y: 0 }, 60, 36, "#9caec3"],
     [via, 2, 2, viaColor],
     [pad.center, 2, 2, padColor],
   ] as const) {
@@ -133,13 +154,24 @@ test("T113-S3 full-board via and pad clearance after simplification", async (): 
       color: padColor,
     },
   ]
-  await expect(
-    getSvgFromGraphicsObject(graphics, {
-      backgroundColor: "white",
-      hideInlineLabels: true,
-      includeTextLabels: false,
-      svgWidth: 1600,
-      svgHeight: 1080,
-    }),
-  ).toMatchSvgSnapshot(import.meta.path, { scale: 1 })
-})
+  await expect(getT113BoardView(graphics, { pour })).toMatchSvgSnapshot(
+    import.meta.path,
+    { scale: 1 },
+  )
+  await expect(getT113BoardView(graphics, { pour, z: 0 })).toMatchSvgSnapshot(
+    import.meta.path,
+    { svgName: "top", scale: 1 },
+  )
+  await expect(getT113BoardView(graphics, { pour, z: 1 })).toMatchSvgSnapshot(
+    import.meta.path,
+    { svgName: "inner1", scale: 1 },
+  )
+  await expect(getT113BoardView(graphics, { pour, z: 2 })).toMatchSvgSnapshot(
+    import.meta.path,
+    { svgName: "inner2", scale: 1 },
+  )
+  await expect(getT113BoardView(graphics, { pour, z: 3 })).toMatchSvgSnapshot(
+    import.meta.path,
+    { svgName: "bottom", scale: 1 },
+  )
+}, 120_000)
