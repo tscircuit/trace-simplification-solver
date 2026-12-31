@@ -9,6 +9,7 @@ import { HighDensityRouteSpatialIndex } from "../../data-structures/HighDensityR
 import { SingleRouteUselessViaRemovalSolver } from "./SingleRouteUselessViaRemovalSolver"
 import { getJumpersGraphics } from "../../utils/getJumperGraphics"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
+import { getClearanceObstacle } from "../../utils/getClearanceObstacle"
 import type { ConnectivityMap } from "circuit-json-to-connectivity-map"
 
 export interface UselessViaRemovalSolverInput {
@@ -48,6 +49,13 @@ export class UselessViaRemovalSolver extends BaseSolver {
   activeSubSolver?: SingleRouteUselessViaRemovalSolver | null | undefined = null
 
   obstacleSHI: ObstacleSpatialHashIndex | null = null
+  /**
+   * Axis-aligned clearance enclosure of the obstacles. Rotated pads are
+   * enlarged to their rotated bounds so collision/clearance checks cannot cut
+   * through rotated copper. Falls back to `obstacleSHI` when no rotated pads
+   * exist so there is no extra index-building cost.
+   */
+  clearanceObstacleSHI: ObstacleSpatialHashIndex | null = null
   hdRouteSHI: HighDensityRouteSpatialIndex | null = null
 
   constructor(private input: UselessViaRemovalSolverInput) {
@@ -65,6 +73,15 @@ export class UselessViaRemovalSolver extends BaseSolver {
       "flatbush",
       this.input.obstacles,
     )
+    const hasRotatedObstacles = this.input.obstacles.some(
+      (o) => Boolean(o.ccwRotationDegrees) && o.shape !== "circle",
+    )
+    this.clearanceObstacleSHI = hasRotatedObstacles
+      ? new ObstacleSpatialHashIndex(
+          "flatbush",
+          this.input.obstacles.map(getClearanceObstacle),
+        )
+      : this.obstacleSHI
     this.hdRouteSHI = new HighDensityRouteSpatialIndex([
       ...this.unsimplifiedHdRoutes,
       ...(input.otherHdRoutes ?? []),
@@ -96,6 +113,7 @@ export class UselessViaRemovalSolver extends BaseSolver {
     this.activeSubSolver = new SingleRouteUselessViaRemovalSolver({
       hdRouteSHI: this.hdRouteSHI!,
       obstacleSHI: this.obstacleSHI!,
+      clearanceObstacleSHI: this.clearanceObstacleSHI!,
       unsimplifiedRoute: unprocessedRoute,
       connMap: this.input.connMap,
       outline: this.input.outline,
