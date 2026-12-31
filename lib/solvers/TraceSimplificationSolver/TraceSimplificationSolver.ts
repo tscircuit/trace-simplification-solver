@@ -1,3 +1,4 @@
+import { getClearanceObstacle } from "../../utils/getClearanceObstacle"
 import { BaseSolver } from "../BaseSolver"
 import { HighDensityRoute } from "../../types/high-density-types"
 import { Obstacle } from "../../types"
@@ -18,17 +19,15 @@ type Phase =
 
 const VIA_INSIDE_OBSTACLE_TOLERANCE = 1e-6
 
-const pointInsideObstacle = (
+const pointInsideMultilayerObstacle = (
   point: { x: number; y: number },
   obstacle: Obstacle,
-) =>
+): boolean =>
+  (obstacle.__zLayers?.length ?? obstacle.layers?.length ?? 0) > 1 &&
   Math.abs(point.x - obstacle.center.x) <=
     obstacle.width / 2 + VIA_INSIDE_OBSTACLE_TOLERANCE &&
   Math.abs(point.y - obstacle.center.y) <=
     obstacle.height / 2 + VIA_INSIDE_OBSTACLE_TOLERANCE
-
-const isMultilayerObstacle = (obstacle: Obstacle) =>
-  (obstacle.__zLayers?.length ?? obstacle.layers?.length ?? 0) > 1
 
 /**
  * TraceSimplificationSolver consolidates trace optimization by iteratively applying
@@ -70,6 +69,8 @@ export class TraceSimplificationSolver extends BaseSolver {
     "path_simplification",
   ]
 
+  private readonly clearanceObstacles: Obstacle[]
+  private readonly clearance: number
   currentPhase: Phase = "via_removal"
 
   /** Callback to extract results from the active sub-solver */
@@ -137,6 +138,13 @@ export class TraceSimplificationSolver extends BaseSolver {
         simplificationConfig.layerCount,
       ),
     }
+    // Pipeline 11 checks the same minimum edge gap against both traces and
+    // pads. Preserve the fixed margin of the legacy, uniform-width mode.
+    this.clearance = simplificationConfig.useTraceWidthAwareClearance
+      ? Math.max(0.1, simplificationConfig.minTraceToPadEdgeClearance ?? 0.1)
+      : 0.1
+    this.clearanceObstacles =
+      this.simplificationConfig.obstacles.map(getClearanceObstacle)
     this.hdRoutes = this.markThroughObstacleSegments(
       simplificationConfig.hdRoutes,
     )
@@ -236,9 +244,8 @@ export class TraceSimplificationSolver extends BaseSolver {
   ) {
     return this.simplificationConfig.obstacles.find(
       (obstacle) =>
-        isMultilayerObstacle(obstacle) &&
-        pointInsideObstacle(start, obstacle) &&
-        pointInsideObstacle(end, obstacle) &&
+        pointInsideMultilayerObstacle(start, obstacle) &&
+        pointInsideMultilayerObstacle(end, obstacle) &&
         this.isSameNetObstacle(route, obstacle),
     )
   }
@@ -249,8 +256,7 @@ export class TraceSimplificationSolver extends BaseSolver {
   ) {
     return this.simplificationConfig.obstacles.some(
       (obstacle) =>
-        isMultilayerObstacle(obstacle) &&
-        pointInsideObstacle(via, obstacle) &&
+        pointInsideMultilayerObstacle(via, obstacle) &&
         this.isSameNetObstacle(route, obstacle),
     )
   }
@@ -360,14 +366,22 @@ export class TraceSimplificationSolver extends BaseSolver {
               this.simplificationConfig.enableRoutedTraceDetours,
             unsimplifiedHdRoutes: this.hdRoutes,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
-            obstacles: [...this.simplificationConfig.obstacles],
+            // Endpoint layer eligibility uses the actual pads, not enlarged
+            // clearance boxes. Pipeline 11 keeps both endpoints fixed.
+            obstacles: this.simplificationConfig.preserveRouteEndpoints
+              ? this.clearanceObstacles
+              : [...this.simplificationConfig.obstacles],
+            sectionClearance: this.simplificationConfig
+              .useTraceWidthAwareClearance
+              ? this.clearance
+              : undefined,
             colorMap: { ...this.simplificationConfig.colorMap },
             layerCount: this.simplificationConfig.layerCount,
             connMap: this.simplificationConfig.connMap,
             outline: this.simplificationConfig.outline
               ? [...this.simplificationConfig.outline]
               : undefined,
-            geometryShortcutTraceMargin: 0.1,
+            geometryShortcutTraceMargin: this.clearance,
             geometryShortcutObstacleMargin:
               this.simplificationConfig.minTraceToPadEdgeClearance ?? 0.15,
             // Delay the quadratic anchor search until the first path pass has
@@ -389,13 +403,13 @@ export class TraceSimplificationSolver extends BaseSolver {
           this.activeSubSolver = new CrossingViaReductionSolver({
             inputHdRoutes: this.hdRoutes,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
-            obstacles: [...this.simplificationConfig.obstacles],
+            obstacles: this.clearanceObstacles,
             connMap: this.simplificationConfig.connMap,
             layerCount: this.simplificationConfig.layerCount,
             outline: this.simplificationConfig.outline
               ? [...this.simplificationConfig.outline]
               : undefined,
-            traceMargin: 0.1,
+            traceMargin: this.clearance,
             obstacleMargin:
               this.simplificationConfig.minTraceToPadEdgeClearance ?? 0.15,
           })
@@ -406,10 +420,11 @@ export class TraceSimplificationSolver extends BaseSolver {
         case "via_merging":
           this.activeSubSolver = new SameNetViaMergerSolver({
             preserveOtherRouteTopology: true,
+            clearance: this.clearance,
             inputHdRoutes: this.hdRoutes,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
             netByConnectionName: this.simplificationConfig.netByConnectionName,
-            obstacles: [...this.simplificationConfig.obstacles],
+            obstacles: this.clearanceObstacles,
             colorMap: { ...this.simplificationConfig.colorMap },
             layerCount: this.simplificationConfig.layerCount,
             connMap: this.simplificationConfig.connMap,
@@ -431,12 +446,13 @@ export class TraceSimplificationSolver extends BaseSolver {
               this.simplificationPipelineLoops + 1 ===
               this.MAX_SIMPLIFICATION_PIPELINE_LOOPS,
             otherHdRoutes: [...(this.simplificationConfig.otherHdRoutes ?? [])],
-            obstacles: [...this.simplificationConfig.obstacles],
+            obstacles: this.clearanceObstacles,
             connMap: this.simplificationConfig.connMap,
             colorMap: { ...this.simplificationConfig.colorMap },
             outline: this.simplificationConfig.outline
               ? [...this.simplificationConfig.outline]
               : undefined,
+            clearance: this.clearance,
             minBoardEdgeClearance:
               this.simplificationConfig.minBoardEdgeClearance,
             defaultViaDiameter: this.simplificationConfig.defaultViaDiameter,

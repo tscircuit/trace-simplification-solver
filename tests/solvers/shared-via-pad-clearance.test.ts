@@ -88,7 +88,8 @@ test("a wider via must clear the pad when joining a shared drill", async (): Pro
   expect(boundary.solver.solved).toBeTrue()
   expect(blocked.result.vias).toEqual([old])
   expect(blocked.gap).toBeCloseTo(0.15, 10)
-  expect(boundary.gap).toBeGreaterThanOrEqual(0.1)
+  expect(boundary.result.vias).toEqual([site])
+  expect(boundary.gap).toBeCloseTo(0.1, 10)
   await expect(
     stackSvgsHorizontally([blocked.svg, boundary.svg], { gap: 12 }),
   ).toMatchSvgSnapshot(import.meta.path)

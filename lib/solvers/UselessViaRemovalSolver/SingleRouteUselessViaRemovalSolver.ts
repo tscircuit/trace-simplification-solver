@@ -64,6 +64,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
 
   TRACE_THICKNESS = 0.15
   OBSTACLE_MARGIN = 0.1
+  private readonly sectionClearance?: number
   GEOMETRY_SHORTCUT_TRACE_MARGIN = 0.1
   GEOMETRY_SHORTCUT_OBSTACLE_MARGIN = 0.15
   MAX_GEOMETRY_SHORTCUT_ADDED_LENGTH = 4
@@ -82,6 +83,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
     unsimplifiedRoute: HighDensityRoute
     connMap: ConnectivityMap
     outline?: Array<{ x: number; y: number }>
+    sectionClearance?: number
     geometryShortcutTraceMargin?: number
     geometryShortcutObstacleMargin?: number
     enableGeometryShortcuts?: boolean
@@ -97,6 +99,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
     this.unsimplifiedRoute = params.unsimplifiedRoute
     this.connMap = params.connMap
     this.outline = params.outline
+    this.sectionClearance = params.sectionClearance
     this.terminalLayerIndicesByPcbPortId =
       params.terminalLayerIndicesByPcbPortId
     this.GEOMETRY_SHORTCUT_TRACE_MARGIN =
@@ -761,7 +764,8 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
             obstacleSHI: this.obstacleSHI,
             connMap: this.connMap,
             defaultTraceThickness: this.TRACE_THICKNESS,
-            obstacleMargin: this.OBSTACLE_MARGIN,
+            obstacleMargin: this.sectionClearance ?? this.OBSTACLE_MARGIN,
+            traceMargin: this.sectionClearance,
           })
         ) {
           firstSection.z = targetZ
@@ -811,7 +815,8 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
               obstacleSHI: this.obstacleSHI,
               connMap: this.connMap,
               defaultTraceThickness: this.TRACE_THICKNESS,
-              obstacleMargin: this.OBSTACLE_MARGIN,
+              obstacleMargin: this.sectionClearance ?? this.OBSTACLE_MARGIN,
+              traceMargin: this.sectionClearance,
             })
           ) {
             lastSection.z = targetZ
@@ -857,7 +862,8 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
         obstacleSHI: this.obstacleSHI,
         connMap: this.connMap,
         defaultTraceThickness: this.TRACE_THICKNESS,
-        obstacleMargin: this.OBSTACLE_MARGIN,
+        obstacleMargin: this.sectionClearance ?? this.OBSTACLE_MARGIN,
+        traceMargin: this.sectionClearance,
       })
     ) {
       currentSection.z = targetZ
@@ -890,6 +896,7 @@ export class SingleRouteUselessViaRemovalSolver extends BaseSolver {
       unsimplifiedRoute: this.unsimplifiedRoute,
       connMap: this.connMap,
       outline: this.outline,
+      sectionClearance: this.sectionClearance,
       geometryShortcutTraceMargin: this.GEOMETRY_SHORTCUT_TRACE_MARGIN,
       geometryShortcutObstacleMargin: this.GEOMETRY_SHORTCUT_OBSTACLE_MARGIN,
       enableGeometryShortcuts: this.ENABLE_GEOMETRY_SHORTCUTS,

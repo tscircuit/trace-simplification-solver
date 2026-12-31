@@ -55,6 +55,8 @@ test.each([0.1265, 0.127])(
       expect(route).toHaveLength(2)
       return
     }
+    expect(actualGap).toBeGreaterThanOrEqual(minimum)
+    expect(route.length).toBeGreaterThan(2)
     const graphics = solver.visualize()
     graphics.texts = [
       {

@@ -1,3 +1,8 @@
+import {
+  findOverlappingTail,
+  type OverlappingTail,
+} from "./findOverlappingTail"
+import { OverlappingTailRepair } from "./OverlappingTailRepair"
 import { ConnectivityMap } from "circuit-json-to-connectivity-map"
 import { GraphicsObject } from "graphics-debug"
 import { Obstacle } from "../../types"
@@ -17,6 +22,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
 
   simplifiedHdRoutes: HighDensityIntraNodeRoute[]
 
+  private readonly overlappingTails: OverlappingTail[] = []
   currentUnsimplifiedHdRouteIndex = 0
 
   activeSubSolver: SingleSimplifiedPathSolver | null = null
@@ -27,6 +33,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
   connMap: ConnectivityMap
   colorMap: Record<string, string>
   outline?: Array<{ x: number; y: number }>
+  private readonly clearance: number
   minBoardEdgeClearance: number
   defaultViaDiameter: number
   useTraceWidthAwareClearance: boolean
@@ -42,6 +49,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     connMap?: ConnectivityMap
     colorMap?: Record<string, string>
     outline?: Array<{ x: number; y: number }>
+    clearance?: number
     minBoardEdgeClearance?: number
     defaultViaDiameter?: number
     useTraceWidthAwareClearance?: boolean
@@ -67,6 +75,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
     this.connMap = params.connMap || new ConnectivityMap({})
     this.colorMap = params.colorMap || {}
     this.outline = params.outline
+    this.clearance = params.clearance ?? 0.1
     this.minBoardEdgeClearance = params.minBoardEdgeClearance ?? 0.2
     this.defaultViaDiameter = params.defaultViaDiameter ?? 0.3
     this.useTraceWidthAwareClearance =
@@ -87,6 +96,18 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
       this.unsimplifiedHdRoutes[this.currentUnsimplifiedHdRouteIndex]
     if (!this.activeSubSolver) {
       if (!hdRoute) {
+        if (this.overlappingTails.length > 1) {
+          new OverlappingTailRepair({
+            tails: this.overlappingTails,
+            routes: this.simplifiedHdRoutes,
+            otherHdRoutes: this.otherHdRoutes,
+            obstacles: this.obstacles,
+            connMap: this.connMap,
+            clearance: this.clearance,
+            outline: this.outline,
+            minBoardEdgeClearance: this.minBoardEdgeClearance,
+          }).repair()
+        }
         this.solved = true
         return
       }
@@ -103,6 +124,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         connMap: this.connMap,
         colorMap: this.colorMap,
         outline: this.outline,
+        clearance: this.clearance,
         minBoardEdgeClearance: this.minBoardEdgeClearance,
         useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
         geometryQuery: {
@@ -132,6 +154,7 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
           connMap: this.connMap,
           colorMap: this.colorMap,
           outline: this.outline,
+          clearance: this.clearance,
           minBoardEdgeClearance: this.minBoardEdgeClearance,
           useTraceWidthAwareClearance: this.useTraceWidthAwareClearance,
           geometryQuery: {
@@ -142,6 +165,17 @@ export class MultiSimplifiedPathSolver extends BaseSolver {
         return
       }
       const simplifiedRoute = this.activeSubSolver.simplifiedRoute
+      if (
+        this.isFinalPass &&
+        this.useTraceWidthAwareClearance &&
+        this.activeSubSolver instanceof VertexShortcutPathSolver
+      ) {
+        const tail = findOverlappingTail(
+          simplifiedRoute,
+          this.activeSubSolver.filteredObstacles,
+        )
+        if (tail) this.overlappingTails.push(tail)
+      }
       this.geometryIndex.replaceRoute(
         this.currentUnsimplifiedHdRouteIndex - 1,
         simplifiedRoute,

@@ -20,6 +20,7 @@ export interface UselessViaRemovalSolverInput {
   layerCount: number
   connMap: ConnectivityMap
   outline?: Array<{ x: number; y: number }>
+  sectionClearance?: number
   geometryShortcutTraceMargin?: number
   geometryShortcutObstacleMargin?: number
   enableGeometryShortcuts?: boolean
@@ -98,6 +99,7 @@ export class UselessViaRemovalSolver extends BaseSolver {
       unsimplifiedRoute: unprocessedRoute,
       connMap: this.input.connMap,
       outline: this.input.outline,
+      sectionClearance: this.input.sectionClearance,
       geometryShortcutTraceMargin: this.input.geometryShortcutTraceMargin,
       geometryShortcutObstacleMargin: this.input.geometryShortcutObstacleMargin,
       enableGeometryShortcuts: this.input.enableGeometryShortcuts,

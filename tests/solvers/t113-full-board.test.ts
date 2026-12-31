@@ -57,6 +57,27 @@ test("T113-S3 full-board via and pad clearance after simplification", async (): 
   )
   expect(Number.isFinite(gap)).toBeTrue()
   const minimum = config.minTraceToPadEdgeClearance!
+  expect(gap).toBeGreaterThanOrEqual(minimum)
+  expect(fanout.vias).toContainEqual(via)
+  const invalidTransitions = []
+  for (const { connectionName, route, vias } of routes) {
+    for (let i = 1; i < route.length; i++) {
+      const start = route[i - 1]!
+      const end = route[i]!
+      if (start.z === end.z || start.toNextSegmentType === "through_obstacle")
+        continue
+      if (
+        start.x !== end.x ||
+        start.y !== end.y ||
+        !vias.some((v) => v.x === start.x && v.y === start.y)
+      ) {
+        invalidTransitions.push({ connectionName, start, end })
+      }
+    }
+  }
+
+  expect(invalidTransitions).toEqual([])
+
   const graphics = solver.visualize()
   const viaColor = retained ? "#08775d" : "#bc370c"
   const padColor = gap >= minimum ? "#08775d" : "#bc370c"

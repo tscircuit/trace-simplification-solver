@@ -13,12 +13,12 @@ const obstacles: Obstacle[] = pads.map((pad) => ({
   type: "rect",
   layers: ["top"],
 }))
-const [pad17, pad18, pad19] = obstacles
-const run = (): MultiSimplifiedPathSolver => {
+const [pad17, pad18, pad19, , pad21] = obstacles
+const run = (extra: Obstacle[] = []): MultiSimplifiedPathSolver => {
   const solver = new MultiSimplifiedPathSolver({
     unsimplifiedHdRoutes: [neighbor, signal],
     otherHdRoutes: fixed,
-    obstacles,
+    obstacles: [...obstacles, ...extra],
     connMap: new ConnectivityMap({
       source_net_42: [neighbor.connectionName, "pcb_smtpad_20"],
       source_net_0: [signal.connectionName, "pcb_smtpad_42"],
@@ -37,9 +37,11 @@ test("SRJ15 sample 26 measures top copper clearance at pad 17", async (): Promis
   const [peer, result] = solver.simplifiedHdRoutes
   const measured = getTracePadGap(result, pad17)
   expect(getTracePadGap(signal, pad17)).toBeCloseTo(-0.012857, 6)
-  expect(getTracePadGap(peer, pad18)).toBeLessThan(0)
-  expect(getTracePadGap(peer, pad19)).toBeLessThan(0)
-  expect(measured).toBeCloseTo(-0.012857, 6)
+  expect(getTracePadGap(peer, pad18)).toBeGreaterThanOrEqual(0.1)
+  expect(getTracePadGap(peer, pad19)).toBeGreaterThanOrEqual(0.1)
+  expect(measured).toBeGreaterThanOrEqual(0.1)
+  expect(getTracePadGap(result, pad18)).toBeGreaterThanOrEqual(0.1)
+  expect(getTracePadGap(peer, pad21)).toBeGreaterThanOrEqual(0.1)
   expect(result.route[0]).toMatchObject(signal.route[0])
   expect(result.route.at(-1)!).toMatchObject(signal.route.at(-1)!)
   expect(peer.route[0]).toMatchObject(neighbor.route[0])
@@ -98,4 +100,28 @@ test("SRJ15 sample 26 measures top copper clearance at pad 17", async (): Promis
     },
   )
   await expect(svg).toMatchSvgSnapshot(import.meta.path)
+})
+
+test("a blocked second path leaves the first trace in place", (): void => {
+  const end = signal.route.at(-1)!
+  const solver = run([
+    {
+      type: "rect",
+      center: { x: end.x + 0.15, y: end.y },
+      width: 0.1,
+      height: 0.1,
+      layers: ["top"],
+      connectedTo: ["blocker"],
+    },
+  ])
+  expect(solver.solved).toBeTrue()
+  const [peer, result] = solver.simplifiedHdRoutes
+  expect(getTracePadGap(peer, pad18)).toBeCloseTo(
+    getTracePadGap(neighbor, pad18),
+    6,
+  )
+  expect(getTracePadGap(result, pad17)).toBeCloseTo(
+    getTracePadGap(signal, pad17),
+    6,
+  )
 })
