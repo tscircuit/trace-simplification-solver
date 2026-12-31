@@ -174,7 +174,7 @@ const canMoveViaTo = (
       traceThickness / 2,
     )
 
-    for (const { conflictingRoute, distance } of conflictingRoutes) {
+    for (const { conflictingRoute } of conflictingRoutes) {
       if (conflictingRoute.connectionName === route.connectionName) continue
       if (
         tryGetNetForRoute(
@@ -185,9 +185,7 @@ const canMoveViaTo = (
       )
         continue
 
-      const minDistance =
-        traceThickness / 2 + conflictingRoute.traceThickness / 2
-      if (distance < minDistance) return false
+      return false
     }
 
     const segmentBox = {
