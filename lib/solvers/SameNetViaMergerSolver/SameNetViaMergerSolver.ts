@@ -11,6 +11,8 @@ import { HighDensityRouteSpatialIndex } from "../../data-structures/HighDensityR
 import { ConnectivityMap } from "circuit-json-to-connectivity-map"
 import { getJumpersGraphics } from "../../utils/getJumperGraphics"
 import { createObjectsWithZLayers } from "../../utils/createObjectsWithZLayers"
+import { getClearanceObstacle } from "../../utils/getClearanceObstacle"
+import { doesSegmentCrossPolygonBoundary } from "../../utils/polygonContainment"
 import {
   pointToSegmentDistance,
   segmentToBoxMinDistance,
@@ -98,7 +100,10 @@ export class SameNetViaMergerSolver extends BaseSolver {
 
     this.input = {
       ...input,
-      obstacles: createObjectsWithZLayers(input.obstacles, input.layerCount),
+      obstacles: createObjectsWithZLayers(
+        input.obstacles.map(getClearanceObstacle),
+        input.layerCount,
+      ),
     }
     this.MAX_ITERATIONS = 1e6
     this.inputHdRoutes = this.input.inputHdRoutes
@@ -490,6 +495,19 @@ export class SameNetViaMergerSolver extends BaseSolver {
     viaToRemove: Via
     searchMargin: number
   }): boolean {
+    if (
+      this.outline &&
+      this.outline.length >= 3 &&
+      doesSegmentCrossPolygonBoundary({
+        start,
+        end,
+        polygon: this.outline,
+        margin: searchMargin,
+      })
+    ) {
+      return false
+    }
+
     if (
       this.hdRouteSHI.hasConflictingRoutesForSegment(
         start,
